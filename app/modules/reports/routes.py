@@ -354,7 +354,7 @@ def export_residents_excel():
             r.cccd or "Trẻ < 14 tuổi",
             r.relationship,
             r.occupation or "",
-            r.status,
+            r.effective_status,
         ])
     log_audit(
         user.id,

@@ -58,8 +58,8 @@
           <td>{{ r.relationship }}</td>
           <td>{{ r.occupation or '—' }}</td>
           <td>
-            <span class="bm-badge {{ 'bm-badge-green' if r.status == 'PERMANENT' else ('bm-badge-amber' if 'TEMPORARY' in r.status else 'bm-badge-gray') }}">
-              {{ r.status|status_label }}
+            <span class="bm-badge {{ 'bm-badge-green' if r.effective_status == 'PERMANENT' else ('bm-badge-amber' if 'TEMPORARY' in r.effective_status else 'bm-badge-gray') }}">
+              {{ r.effective_status|status_label }}
             </span>
           </td>
           {% if can_manage %}

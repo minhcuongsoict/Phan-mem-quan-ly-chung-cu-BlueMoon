@@ -3,8 +3,9 @@
 from datetime import date, datetime, timezone
 import bcrypt
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import event, text
+from sqlalchemy import Date, bindparam, case, event, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import column_property
 
 db = SQLAlchemy()
 
@@ -60,6 +61,7 @@ RES_TEMP_RESIDENCE = "TEMPORARY_RESIDENCE"
 RES_TEMP_ABSENCE = "TEMPORARY_ABSENCE"
 RES_MOVED_OUT = "MOVED_OUT"
 RES_DECEASED = "DECEASED"
+REGISTERED_RES_STATUSES = (RES_PERMANENT, RES_TEMP_RESIDENCE)
 
 CALC_PER_M2 = "PER_M2"
 CALC_FIXED = "FIXED"
@@ -246,6 +248,15 @@ class TempResidence(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
 
     apartment = db.relationship("Apartment", backref="temp_residences")
+    resident = db.relationship("Resident")
+
+    @property
+    def needs_residency_confirmation(self) -> bool:
+        # Các phiên bản cũ ghi đè loại cư trú gốc khi mở hồ sơ tạm vắng.
+        return (
+            self.status == STATUS_ACTIVE and self.type == RES_TEMP_ABSENCE
+            and self.resident is not None and self.resident.status == RES_TEMP_ABSENCE
+        )
 
     @property
     def effective_status(self) -> str:
@@ -259,6 +270,22 @@ class TempResidence(db.Model):
             return False
         days_left = (self.end_date - date.today()).days
         return 0 <= days_left <= 7
+
+
+# Giữ loại đăng ký trong residents.status. Chỉ hiển thị tạm vắng trong
+# thời hạn của hồ sơ còn mở. Ngày được tính lại mỗi lần thực thi truy vấn.
+_today = bindparam("residency_today", callable_=date.today, type_=Date)
+_current_absence = select(TempResidence.id).where(
+    TempResidence.resident_id == Resident.id,
+    TempResidence.type == RES_TEMP_ABSENCE,
+    TempResidence.status == STATUS_ACTIVE,
+    TempResidence.start_date <= _today,
+    TempResidence.end_date >= _today,
+).correlate_except(TempResidence).exists()
+Resident.effective_status = column_property(case(
+    (Resident.status.in_(REGISTERED_RES_STATUSES) & _current_absence, RES_TEMP_ABSENCE),
+    else_=Resident.status,
+))
 
 
 # ==============================================================================

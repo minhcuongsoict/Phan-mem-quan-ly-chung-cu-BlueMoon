@@ -18,6 +18,7 @@ from app.models import (
     APT_VACANT,
     Apartment,
     OwnerHistory,
+    REGISTERED_RES_STATUSES,
     RES_DECEASED,
     RES_MOVED_OUT,
     RES_PERMANENT,
@@ -641,11 +642,12 @@ def apartment_detail(apt_id: int):
                     apt.owner_name_unsigned = ""
                     apt.status = APT_VACANT
 
-            old_st = res.status
+            old_st = res.effective_status
+            new_st = old_st
             if change_type == "Chuyển đi":
-                res.status = RES_MOVED_OUT
+                res.status = new_st = RES_MOVED_OUT
             elif change_type == "Qua đời":
-                res.status = RES_DECEASED
+                res.status = new_st = RES_DECEASED
 
             db.session.add(
                 ResidenceChange(
@@ -663,7 +665,7 @@ def apartment_detail(apt_id: int):
                 "residents",
                 res.id,
                 old_value=old_st,
-                new_value=res.status,
+                new_value=new_st,
                 reason=f"{change_type}: {note}",
             )
             db.session.commit()
@@ -671,7 +673,9 @@ def apartment_detail(apt_id: int):
 
         return redirect(url_for("residents.apartment_detail", apt_id=apt.id))
 
-    residents = apt.residents.order_by(Resident.is_owner.desc(), Resident.status.asc(), Resident.full_name.asc()).all()
+    residents = apt.residents.order_by(
+        Resident.is_owner.desc(), Resident.effective_status.asc(), Resident.full_name.asc()
+    ).all()
     active_members = [r for r in residents if r.status in ACTIVE_RES_STATUSES]
     histories = apt.owner_histories.all()
     change_logs = (
@@ -749,8 +753,6 @@ def temp_residences():
                     recorded_by=user.id,
                 )
                 db.session.add(tr)
-                if linked_res and rtype == RES_TEMP_ABSENCE:
-                    linked_res.status = RES_TEMP_ABSENCE
                 db.session.flush()
                 log_audit(user.id, "CREATE_TEMP_RESIDENCE", "temp_residences", tr.id, new_value=f"{full_name} ({rtype})")
                 db.session.commit()
@@ -759,20 +761,38 @@ def temp_residences():
         elif action == "end":
             temp_id = parse_int(request.form.get("temp_id"), 0)
             tr = db.get_or_404(TempResidence, temp_id)
-            tr.status = STATUS_ENDED
-            if tr.resident_id:
-                linked = db.session.get(Resident, tr.resident_id)
-                if linked and linked.status == RES_TEMP_ABSENCE:
-                    linked.status = RES_PERMANENT
-            log_audit(user.id, "END_TEMP_RESIDENCE", "temp_residences", tr.id, new_value=STATUS_ENDED)
-            db.session.commit()
-            flash("Đã kết thúc hiệu lực hồ sơ tạm trú/tạm vắng.", "success")
+            needs_confirmation = tr.needs_residency_confirmation
+            registered_status = request.form.get("registered_status")
+            if needs_confirmation and registered_status not in REGISTERED_RES_STATUSES:
+                flash("Vui lòng xác nhận loại cư trú trước khi tạm vắng của nhân khẩu.", "danger")
+                return redirect(url_for("residents.temp_residences"))
+
+            closed = TempResidence.query.filter_by(id=tr.id, status=STATUS_ACTIVE).update(
+                {TempResidence.status: STATUS_ENDED}
+            )
+            if closed:
+                if needs_confirmation:
+                    restored = Resident.query.filter_by(id=tr.resident_id, status=RES_TEMP_ABSENCE).update(
+                        {Resident.status: registered_status}
+                    )
+                    if restored:
+                        log_audit(
+                            user.id, "RESTORE_RESIDENT_STATUS", "residents", tr.resident_id,
+                            old_value=RES_TEMP_ABSENCE, new_value=registered_status,
+                        )
+                log_audit(user.id, "END_TEMP_RESIDENCE", "temp_residences", tr.id, new_value=STATUS_ENDED)
+                db.session.commit()
+                flash("Đã kết thúc hiệu lực hồ sơ tạm trú/tạm vắng.", "success")
 
         return redirect(url_for("residents.temp_residences"))
 
-    records = TempResidence.query.order_by(TempResidence.end_date.asc()).all()
+    records = TempResidence.query.options(db.joinedload(TempResidence.resident)).order_by(
+        TempResidence.end_date.asc()
+    ).all()
     apts = Apartment.query.order_by(Apartment.code.asc()).all()
-    all_residents = Resident.query.filter(Resident.status.in_([RES_PERMANENT, RES_TEMP_RESIDENCE])).order_by(Resident.full_name.asc()).all()
+    all_residents = Resident.query.filter(Resident.effective_status.in_(REGISTERED_RES_STATUSES)).order_by(
+        Resident.full_name.asc()
+    ).all()
     return render_template(
         "residents/temp_residences.html",
         records=records,

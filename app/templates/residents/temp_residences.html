@@ -51,12 +51,22 @@
           </td>
           {% if can_manage %}
           <td class="text-end">
-            {% if r.effective_status == 'ACTIVE' %}
+            {% if r.effective_status == 'ACTIVE' or r.needs_residency_confirmation %}
             <form method="post" class="d-inline">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="action" value="end">
               <input type="hidden" name="temp_id" value="{{ r.id }}">
-              <button class="bm-pill-btn bm-pill-amber py-1 px-2">Kết thúc sớm</button>
+              {% if r.needs_residency_confirmation %}
+              <label class="form-label small">
+                Loại cư trú trước khi tạm vắng
+                <select name="registered_status" class="form-select form-select-sm" required>
+                  <option value="">Chọn theo hồ sơ nhân khẩu</option>
+                  <option value="PERMANENT">Thường trú</option>
+                  <option value="TEMPORARY_RESIDENCE">Tạm trú</option>
+                </select>
+              </label>
+              {% endif %}
+              <button class="bm-pill-btn bm-pill-amber py-1 px-2">{{ 'Xác nhận và kết thúc' if r.needs_residency_confirmation else 'Kết thúc sớm' }}</button>
             </form>
             {% endif %}
           </td>
