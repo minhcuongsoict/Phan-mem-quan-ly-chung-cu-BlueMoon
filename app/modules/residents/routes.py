@@ -1,0 +1,766 @@
+"""Phân hệ Quản lý Căn hộ, Import Excel Xem trước, Chuyển nhượng, Nhân khẩu & Tạm trú (SCR-04, SCR-05)."""
+
+from datetime import date, datetime
+import io
+import json
+import os
+from flask import abort, current_app, flash, redirect, render_template, request, send_file, url_for
+from openpyxl import load_workbook
+from app.decorators import get_current_user, role_required
+from app.models import (
+    APT_OCCUPIED,
+    APT_VACANT,
+    Apartment,
+    OwnerHistory,
+    RES_DECEASED,
+    RES_MOVED_OUT,
+    RES_PERMANENT,
+    RES_TEMP_ABSENCE,
+    RES_TEMP_RESIDENCE,
+    ROLE_ACCOUNTANT,
+    ROLE_ADMIN,
+    ROLE_STAFF,
+    ROLE_TREASURER,
+    ResidenceChange,
+    Resident,
+    STATUS_ACTIVE,
+    STATUS_ENDED,
+    TempResidence,
+    UNIT_APARTMENT,
+    UNIT_TYPE_LABELS,
+    db,
+)
+from app.modules.residents import residents_bp
+from app.utils import build_excel_bytes, log_audit, strip_accents
+
+ACTIVE_RES_STATUSES = (RES_PERMANENT, RES_TEMP_RESIDENCE, RES_TEMP_ABSENCE)
+
+
+def _staging_file(user_id: int) -> str:
+    os.makedirs(current_app.config["INSTANCE_DIR"], exist_ok=True)
+    return os.path.join(current_app.config["INSTANCE_DIR"], f"import_staging_{user_id}.json")
+
+
+@residents_bp.route("/apartments", methods=["GET", "POST"])
+@role_required(ROLE_ADMIN, ROLE_STAFF, ROLE_ACCOUNTANT, ROLE_TREASURER)
+def apartments():
+    user = get_current_user()
+    can_manage = user.role in (ROLE_ADMIN, ROLE_STAFF)
+
+    if request.method == "POST":
+        if not can_manage:
+            log_audit(user.id, "ACCESS_DENIED", "apartments", reason="Không có quyền sửa danh mục căn hộ")
+            db.session.commit()
+            abort(403)
+
+        action = request.form.get("action")
+        if action == "create":
+            code = request.form.get("code", "").strip().upper()
+            floor = int(request.form.get("floor", 0) or 0)
+            unit_type = request.form.get("unit_type", UNIT_APARTMENT)
+            try:
+                area_m2 = round(float(request.form.get("area_m2", 0) or 0), 2)
+            except ValueError:
+                area_m2 = 0
+            owner_name = request.form.get("owner_name", "").strip()
+            phone = request.form.get("phone", "").strip()
+
+            if not code:
+                flash("Mã căn hộ không được để trống.", "danger")
+            elif floor < 1 or floor > 30:
+                flash("Tầng phải nằm trong khoảng 1..30.", "danger")
+            elif area_m2 <= 0:
+                flash("Diện tích căn hộ phải lớn hơn 0 m².", "danger")
+            elif Apartment.query.filter_by(code=code).first():
+                flash("Mã căn hộ đã tồn tại.", "danger")
+            else:
+                apt = Apartment(
+                    code=code,
+                    floor=floor,
+                    unit_type=unit_type if unit_type in UNIT_TYPE_LABELS else UNIT_APARTMENT,
+                    area_m2=area_m2,
+                    current_owner_name=owner_name,
+                    owner_name_unsigned=strip_accents(owner_name),
+                    phone=phone,
+                    status=APT_OCCUPIED if owner_name else APT_VACANT,
+                )
+                db.session.add(apt)
+                db.session.flush()
+                if owner_name:
+                    db.session.add(
+                        OwnerHistory(
+                            apartment_id=apt.id,
+                            owner_name=owner_name,
+                            phone=phone,
+                            start_date=date.today(),
+                            note="Khởi tạo chủ hộ",
+                            recorded_by=user.id,
+                        )
+                    )
+                log_audit(user.id, "CREATE_APARTMENT", "apartments", apt.id, new_value=f"{code} ({area_m2}m²)")
+                db.session.commit()
+                flash(f"Đã thêm căn hộ {code}.", "success")
+
+        elif action == "edit":
+            apt = db.get_or_404(Apartment, int(request.form.get("apartment_id", 0)))
+            floor = int(request.form.get("floor", apt.floor) or apt.floor)
+            unit_type = request.form.get("unit_type", apt.unit_type)
+            try:
+                area_m2 = round(float(request.form.get("area_m2", 0) or 0), 2)
+            except ValueError:
+                area_m2 = 0
+            phone = request.form.get("phone", "").strip()
+
+            if floor < 1 or floor > 30:
+                flash("Tầng phải nằm trong khoảng 1..30.", "danger")
+            elif area_m2 <= 0:
+                flash("Diện tích phải lớn hơn 0 m².", "danger")
+            else:
+                old_val = f"Tầng {apt.floor}, {apt.unit_type}, {apt.area_m2}m², SĐT {apt.phone}"
+                apt.floor = floor
+                if unit_type in UNIT_TYPE_LABELS:
+                    apt.unit_type = unit_type
+                apt.area_m2 = area_m2
+                apt.phone = phone
+                log_audit(
+                    user.id,
+                    "UPDATE_APARTMENT",
+                    "apartments",
+                    apt.id,
+                    old_value=old_val,
+                    new_value=f"Tầng {floor}, {apt.unit_type}, {area_m2}m², SĐT {phone}",
+                    reason="Cập nhật thông tin căn hộ (không đổi tiền các kỳ thu cũ)",
+                )
+                db.session.commit()
+                flash(f"Đã cập nhật căn hộ {apt.code} (công nợ các kỳ đã phát hành giữ nguyên).", "success")
+
+        elif action == "delete":
+            apt = db.get_or_404(Apartment, int(request.form.get("apartment_id", 0)))
+            if apt.has_transactions:
+                flash(
+                    f"Không thể xóa căn hộ {apt.code} vì đã phát sinh kỳ thu hoặc giao dịch tài chính.",
+                    "danger",
+                )
+            elif apt.residents.count() > 0:
+                flash(f"Không thể xóa căn hộ {apt.code} vì đang có hồ sơ lịch sử nhân khẩu.", "danger")
+            else:
+                code = apt.code
+                OwnerHistory.query.filter_by(apartment_id=apt.id).delete()
+                db.session.delete(apt)
+                log_audit(user.id, "DELETE_APARTMENT", "apartments", apt.id, old_value=code)
+                db.session.commit()
+                flash(f"Đã xóa căn hộ {code}.", "success")
+
+        return redirect(url_for("residents.apartments"))
+
+    q = request.args.get("q", "").strip()
+    floor_filter = request.args.get("floor", type=int)
+    unit_type = request.args.get("unit_type", "").strip()
+    status = request.args.get("status", "").strip()
+
+    query = Apartment.query
+    if floor_filter:
+        query = query.filter_by(floor=floor_filter)
+    if unit_type:
+        query = query.filter_by(unit_type=unit_type)
+    if status:
+        query = query.filter_by(status=status)
+
+    apts = query.order_by(Apartment.floor.asc(), Apartment.code.asc()).all()
+    if q:
+        q_clean = strip_accents(q)
+        apts = [
+            a
+            for a in apts
+            if q_clean in a.code.lower() or q_clean in (a.owner_name_unsigned or "") or q_clean in (a.phone or "")
+        ]
+
+    return render_template(
+        "residents/apartments.html",
+        apartments=apts,
+        q=q,
+        floor_filter=floor_filter,
+        unit_type=unit_type,
+        status=status,
+        unit_types=UNIT_TYPE_LABELS,
+        can_manage=can_manage,
+    )
+
+
+@residents_bp.route("/apartments/template.xlsx")
+@role_required(ROLE_ADMIN, ROLE_STAFF)
+def download_import_template():
+    stream = build_excel_bytes(
+        "MẪU IMPORT DANH SÁCH CĂN HỘ BLUEMOON",
+        ["Mã căn", "Tầng", "Loại căn (APARTMENT/KIOT/PODIUM/PENTHOUSE)", "Diện tích (m2)", "Chủ hộ", "SĐT"],
+        [
+            ["0901", 9, "APARTMENT", 82.5, "Nguyễn Văn An", "0912345678"],
+            ["D0301", 3, "PODIUM", 115.0, "Trần Minh Đức", "0987654321"],
+        ],
+    )
+    return send_file(stream, as_attachment=True, download_name="mau_import_can_ho.xlsx")
+
+
+# ==============================================================================
+# UC-05 / US-26: IMPORT EXCEL XEM TRƯỚC, CẢNH BÁO NGHI TRÙNG DẤU & XUẤT DÒNG LỖI
+# ==============================================================================
+
+@residents_bp.route("/apartments/import-preview", methods=["POST"])
+@role_required(ROLE_ADMIN, ROLE_STAFF)
+def import_preview():
+    user = get_current_user()
+    file = request.files.get("excel_file")
+    if not file or not file.filename.lower().endswith(".xlsx"):
+        flash("Vui lòng chọn tệp Excel (.xlsx) hợp lệ.", "danger")
+        return redirect(url_for("residents.apartments"))
+
+    wb = load_workbook(io.BytesIO(file.read()), data_only=True)
+    ws = wb.active
+
+    # Tìm dòng tiêu đề (dòng 1 hoặc dòng 3 nếu dùng file mẫu có tiêu đề lớn ở dòng 1)
+    header_row_idx = 1
+    headers_raw = []
+    for r_idx in range(1, min(5, ws.max_row + 1)):
+        vals = [strip_accents(str(c or "")) for c in next(ws.iter_rows(min_row=r_idx, max_row=r_idx, values_only=True))]
+        if any("ma can" in v for v in vals):
+            header_row_idx = r_idx
+            headers_raw = vals
+            break
+
+    required_checks = [
+        ("Mã căn", "ma can"),
+        ("Tầng", "tang"),
+        ("Loại căn", "loai"),
+        ("Diện tích", "dien tich"),
+        ("Chủ hộ", "chu ho"),
+        ("SĐT", "sdt"),
+    ]
+    if not headers_raw:
+        flash("Tệp Excel sai mẫu: Không tìm thấy dòng tiêu đề chứa cột 'Mã căn'.", "danger")
+        return redirect(url_for("residents.apartments"))
+
+    missing_cols = [label for label, key in required_checks if not any(key in h for h in headers_raw)]
+    if missing_cols:
+        flash(f"Tệp Excel thiếu cột bắt buộc: {', '.join(missing_cols)}.", "danger")
+        return redirect(url_for("residents.apartments"))
+
+    existing_by_code = {a.code.upper(): a for a in Apartment.query.all()}
+    existing_owners_unsigned = {
+        a.owner_name_unsigned: a for a in existing_by_code.values() if a.owner_name_unsigned
+    }
+
+    valid_rows = []
+    suspected_rows = []
+    error_rows = []
+    seen_codes_in_file = {}
+
+    for idx, row in enumerate(ws.iter_rows(min_row=header_row_idx + 1, values_only=True), start=header_row_idx + 1):
+        if not row or all(c is None or str(c).strip() == "" for c in row):
+            continue
+        code = str(row[0] or "").strip().upper()
+        try:
+            floor = int(row[1] or 0)
+        except (TypeError, ValueError):
+            floor = 0
+        utype = str(row[2] or UNIT_APARTMENT).strip().upper()
+        if utype not in UNIT_TYPE_LABELS:
+            utype = UNIT_APARTMENT
+        try:
+            area = round(float(row[3] or 0), 2)
+        except (TypeError, ValueError):
+            area = 0.0
+        owner = str(row[4] or "").strip()
+        phone = str(row[5] or "").strip()
+        owner_unsigned = strip_accents(owner)
+
+        item = {
+            "row_no": idx,
+            "code": code,
+            "floor": floor,
+            "unit_type": utype,
+            "area_m2": area,
+            "owner_name": owner,
+            "phone": phone,
+        }
+
+        if not code:
+            item["reason"] = "Thiếu mã căn hộ"
+            error_rows.append(item)
+        elif floor < 1 or floor > 30:
+            item["reason"] = f"Tầng không hợp lệ ({floor}), yêu cầu 1..30"
+            error_rows.append(item)
+        elif area <= 0:
+            item["reason"] = f"Diện tích phải > 0 ({area})"
+            error_rows.append(item)
+        elif code in seen_codes_in_file:
+            prev = seen_codes_in_file[code]
+            if owner_unsigned and owner_unsigned == strip_accents(prev["owner_name"]) and owner != prev["owner_name"]:
+                item["reason"] = f"Nghi trùng tên khác dấu trong file với dòng {prev['row_no']} ('{prev['owner_name']}')"
+                suspected_rows.append(item)
+            else:
+                item["reason"] = f"Trùng mã căn '{code}' ngay trong file (dòng {prev['row_no']})"
+                error_rows.append(item)
+        elif code in existing_by_code:
+            ex = existing_by_code[code]
+            if owner_unsigned and owner_unsigned == ex.owner_name_unsigned and owner != ex.current_owner_name:
+                item["reason"] = f"Nghi trùng căn '{code}' khác dấu chủ hộ (CSDL: '{ex.current_owner_name}')"
+                item["is_update_owner"] = True
+                suspected_rows.append(item)
+            else:
+                item["reason"] = f"Mã căn '{code}' đã tồn tại trong CSDL"
+                error_rows.append(item)
+        else:
+            seen_codes_in_file[code] = item
+            if owner_unsigned and owner_unsigned in existing_owners_unsigned:
+                ex_owner_apt = existing_owners_unsigned[owner_unsigned]
+                if owner != ex_owner_apt.current_owner_name:
+                    item["reason"] = (
+                        f"Nghi trùng tên chủ hộ khác dấu với căn {ex_owner_apt.code} ('{ex_owner_apt.current_owner_name}')"
+                    )
+                    suspected_rows.append(item)
+                    continue
+            valid_rows.append(item)
+
+    payload = {"valid": valid_rows, "suspected": suspected_rows, "errors": error_rows}
+    with open(_staging_file(user.id), "w", encoding="utf-8") as fp:
+        json.dump(payload, fp, ensure_ascii=False)
+
+    return render_template(
+        "residents/import_preview.html",
+        valid_rows=valid_rows,
+        suspected_rows=suspected_rows,
+        error_rows=error_rows,
+    )
+
+
+@residents_bp.route("/apartments/import-errors.xlsx")
+@role_required(ROLE_ADMIN, ROLE_STAFF)
+def export_import_errors():
+    user = get_current_user()
+    sfile = _staging_file(user.id)
+    if not os.path.isfile(sfile):
+        flash("Không có dữ liệu dòng lỗi gần đây.", "warning")
+        return redirect(url_for("residents.apartments"))
+    with open(sfile, "r", encoding="utf-8") as fp:
+        payload = json.load(fp)
+    rows = []
+    for r in payload.get("errors", []) + payload.get("suspected", []):
+        rows.append([r["row_no"], r["code"], r["floor"], r["unit_type"], r["area_m2"], r["owner_name"], r["phone"], r.get("reason", "")])
+    stream = build_excel_bytes(
+        "DANH SÁCH DÒNG LỖI / NGHI TRÙNG KHI IMPORT CĂN HỘ",
+        ["Dòng Excel", "Mã căn", "Tầng", "Loại căn", "Diện tích", "Chủ hộ", "SĐT", "Lý do lỗi / Cảnh báo"],
+        rows,
+    )
+    return send_file(stream, as_attachment=True, download_name="dong_loi_import_can_ho.xlsx")
+
+
+@residents_bp.route("/apartments/import-confirm", methods=["POST"])
+@role_required(ROLE_ADMIN, ROLE_STAFF)
+def import_confirm():
+    user = get_current_user()
+    sfile = _staging_file(user.id)
+    if not os.path.isfile(sfile):
+        flash("Phiên xem trước đã hết hạn, vui lòng tải lại tệp Excel.", "warning")
+        return redirect(url_for("residents.apartments"))
+
+    with open(sfile, "r", encoding="utf-8") as fp:
+        payload = json.load(fp)
+
+    approved_suspect_rows = {int(x) for x in request.form.getlist("approve_suspect")}
+    added = 0
+    updated = 0
+
+    for item in payload.get("valid", []):
+        if Apartment.query.filter_by(code=item["code"]).first():
+            continue
+        apt = Apartment(
+            code=item["code"],
+            floor=item["floor"],
+            unit_type=item["unit_type"],
+            area_m2=item["area_m2"],
+            current_owner_name=item["owner_name"],
+            owner_name_unsigned=strip_accents(item["owner_name"]),
+            phone=item["phone"],
+            status=APT_OCCUPIED if item["owner_name"] else APT_VACANT,
+        )
+        db.session.add(apt)
+        db.session.flush()
+        if item["owner_name"]:
+            db.session.add(
+                OwnerHistory(
+                    apartment_id=apt.id,
+                    owner_name=item["owner_name"],
+                    phone=item["phone"],
+                    start_date=date.today(),
+                    note="Import từ Excel",
+                    recorded_by=user.id,
+                )
+            )
+        added += 1
+
+    for item in payload.get("suspected", []):
+        if item["row_no"] not in approved_suspect_rows:
+            continue
+        existing = Apartment.query.filter_by(code=item["code"]).first()
+        if existing and item.get("is_update_owner"):
+            existing.current_owner_name = item["owner_name"]
+            existing.owner_name_unsigned = strip_accents(item["owner_name"])
+            if item["phone"]:
+                existing.phone = item["phone"]
+            updated += 1
+        elif not existing:
+            apt = Apartment(
+                code=item["code"],
+                floor=item["floor"],
+                unit_type=item["unit_type"],
+                area_m2=item["area_m2"],
+                current_owner_name=item["owner_name"],
+                owner_name_unsigned=strip_accents(item["owner_name"]),
+                phone=item["phone"],
+                status=APT_OCCUPIED if item["owner_name"] else APT_VACANT,
+            )
+            db.session.add(apt)
+            added += 1
+
+    log_audit(
+        user.id,
+        "IMPORT_APARTMENTS_EXCEL",
+        "apartments",
+        new_value=f"Thêm mới {added}, chuẩn hóa dấu {updated}, lỗi bỏ qua {len(payload.get('errors', []))}",
+    )
+    db.session.commit()
+    try:
+        os.remove(sfile)
+    except OSError:
+        pass
+    flash(f"Đã nhập thành công {added} căn hộ mới (và cập nhật {updated} dòng nghi trùng dấu).", "success")
+    return redirect(url_for("residents.apartments"))
+
+
+# ==============================================================================
+# CHI TIẾT CĂN HỘ, CHUYỂN NHƯỢNG, NHÂN KHẨU & BIẾN ĐỘNG (UC-04, UC-06 / SCR-05)
+# ==============================================================================
+
+@residents_bp.route("/apartments/<int:apt_id>", methods=["GET", "POST"])
+@role_required(ROLE_ADMIN, ROLE_STAFF)
+def apartment_detail(apt_id: int):
+    user = get_current_user()
+    apt = db.get_or_404(Apartment, apt_id)
+
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "transfer":
+            new_owner = request.form.get("new_owner_name", "").strip()
+            new_cccd = request.form.get("new_owner_cccd", "").strip()
+            new_phone = request.form.get("new_phone", "").strip()
+            tdate_str = request.form.get("transfer_date", "")
+            note = request.form.get("note", "").strip() or "Chuyển nhượng căn hộ"
+            tdate = datetime.strptime(tdate_str, "%Y-%m-%d").date() if tdate_str else date.today()
+
+            if not new_owner:
+                flash("Vui lòng nhập tên chủ hộ mới.", "danger")
+            elif new_cccd and (len(new_cccd) != 12 or not new_cccd.isdigit()):
+                flash("CCCD chủ hộ mới phải gồm đúng 12 chữ số.", "danger")
+            else:
+                current_hist = OwnerHistory.query.filter_by(apartment_id=apt.id, end_date=None).first()
+                if current_hist:
+                    current_hist.end_date = tdate
+                db.session.add(
+                    OwnerHistory(
+                        apartment_id=apt.id,
+                        owner_name=new_owner,
+                        owner_cccd=new_cccd,
+                        phone=new_phone,
+                        start_date=tdate,
+                        note=note,
+                        recorded_by=user.id,
+                    )
+                )
+                old_owner = apt.current_owner_name
+                apt.current_owner_name = new_owner
+                apt.owner_name_unsigned = strip_accents(new_owner)
+                apt.phone = new_phone
+                apt.status = APT_OCCUPIED
+                log_audit(
+                    user.id,
+                    "TRANSFER_APARTMENT",
+                    "apartments",
+                    apt.id,
+                    old_value=old_owner,
+                    new_value=f"{new_owner} (từ {tdate})",
+                    reason=note,
+                )
+                db.session.commit()
+                flash(f"Đã chuyển nhượng căn hộ {apt.code} sang chủ mới: {new_owner}.", "success")
+
+        elif action == "add_resident":
+            full_name = request.form.get("full_name", "").strip()
+            dob_str = request.form.get("dob", "")
+            gender = request.form.get("gender", "Nam")
+            cccd = request.form.get("cccd", "").strip() or None
+            relationship = request.form.get("relationship", "Thành viên").strip()
+            is_owner = relationship.lower() == "chủ hộ" or request.form.get("is_owner") == "1"
+            replace_owner = request.form.get("replace_owner") == "1"
+            occupation = request.form.get("occupation", "").strip()
+            status = request.form.get("status", RES_PERMANENT)
+            change_type = request.form.get("change_type", "Chuyển đến")
+            eff_str = request.form.get("effective_date", "")
+            eff_date = datetime.strptime(eff_str, "%Y-%m-%d").date() if eff_str else date.today()
+
+            existing_owner = apt.residents.filter(
+                Resident.is_owner.is_(True), Resident.status.in_(ACTIVE_RES_STATUSES)
+            ).first()
+
+            if not full_name or not dob_str:
+                flash("Họ tên và ngày sinh là bắt buộc.", "danger")
+            elif eff_date > date.today():
+                flash("Ngày hiệu lực biến động không được ở tương lai.", "danger")
+            elif cccd and (len(cccd) != 12 or not cccd.isdigit()):
+                flash("CCCD phải gồm đúng 12 chữ số (hoặc để trống với trẻ < 14 tuổi).", "danger")
+            elif cccd and Resident.query.filter_by(cccd=cccd).first():
+                flash(f"Số CCCD {cccd} đã tồn tại trong hệ thống.", "danger")
+            elif is_owner and existing_owner and not replace_owner:
+                flash(
+                    f"Hộ đã có chủ hộ ({existing_owner.full_name}). Vui lòng tích chọn 'Thay thế chủ hộ hiện tại' hoặc chọn quan hệ khác (mỗi hộ đúng 1 chủ hộ).",
+                    "danger",
+                )
+            else:
+                if is_owner and existing_owner and replace_owner:
+                    existing_owner.is_owner = False
+                    if existing_owner.relationship.lower() == "chủ hộ":
+                        existing_owner.relationship = "Thành viên"
+                dob = datetime.strptime(dob_str, "%Y-%m-%d").date()
+                if is_owner:
+                    relationship = "Chủ hộ"
+                    apt.current_owner_name = full_name
+                    apt.owner_name_unsigned = strip_accents(full_name)
+                    apt.status = APT_OCCUPIED
+
+                res = Resident(
+                    apartment_id=apt.id,
+                    full_name=full_name,
+                    dob=dob,
+                    gender=gender,
+                    cccd=cccd,
+                    relationship=relationship,
+                    is_owner=is_owner,
+                    occupation=occupation,
+                    status=status,
+                )
+                db.session.add(res)
+                db.session.flush()
+                db.session.add(
+                    ResidenceChange(
+                        resident_id=res.id,
+                        apartment_id=apt.id,
+                        change_type=change_type,
+                        effective_date=eff_date,
+                        note=f"{change_type} vào căn {apt.code}",
+                        recorded_by=user.id,
+                    )
+                )
+                log_audit(user.id, "ADD_RESIDENT", "residents", res.id, new_value=f"{full_name} ({apt.code} - {change_type})")
+                db.session.commit()
+                flash(f"Đã thêm nhân khẩu {full_name} ({change_type}).", "success")
+
+        elif action == "edit_resident":
+            res = db.get_or_404(Resident, int(request.form.get("resident_id", 0)))
+            full_name = request.form.get("full_name", "").strip()
+            dob_str = request.form.get("dob", "")
+            gender = request.form.get("gender", res.gender)
+            cccd = request.form.get("cccd", "").strip() or None
+            relationship = request.form.get("relationship", res.relationship).strip()
+            occupation = request.form.get("occupation", "").strip()
+
+            dup_cccd = Resident.query.filter(Resident.cccd == cccd, Resident.id != res.id).first() if cccd else None
+            if not full_name or not dob_str:
+                flash("Họ tên và ngày sinh không được để trống.", "danger")
+            elif cccd and (len(cccd) != 12 or not cccd.isdigit()):
+                flash("CCCD phải đúng 12 chữ số.", "danger")
+            elif dup_cccd:
+                flash(f"Số CCCD {cccd} đã thuộc về nhân khẩu khác.", "danger")
+            else:
+                res.full_name = full_name
+                res.dob = datetime.strptime(dob_str, "%Y-%m-%d").date()
+                res.gender = gender
+                res.cccd = cccd
+                res.relationship = "Chủ hộ" if res.is_owner else relationship
+                res.occupation = occupation
+                if res.is_owner:
+                    apt.current_owner_name = full_name
+                    apt.owner_name_unsigned = strip_accents(full_name)
+                log_audit(user.id, "UPDATE_RESIDENT", "residents", res.id, new_value=full_name)
+                db.session.commit()
+                flash(f"Đã cập nhật thông tin nhân khẩu {full_name}.", "success")
+
+        elif action == "residence_change":
+            res_id = int(request.form.get("resident_id", 0))
+            change_type = request.form.get("change_type", "Chuyển đi")
+            eff_str = request.form.get("effective_date", "")
+            note = request.form.get("note", "").strip()
+            new_owner_id = request.form.get("new_owner_resident_id", type=int)
+
+            res = db.get_or_404(Resident, res_id)
+            eff_date = datetime.strptime(eff_str, "%Y-%m-%d").date() if eff_str else date.today()
+            if eff_date > date.today():
+                flash("Ngày hiệu lực biến động không được ở tương lai.", "danger")
+                return redirect(url_for("residents.apartment_detail", apt_id=apt.id))
+
+            # US-09 AC4: Chủ hộ chuyển đi hoặc qua đời -> bắt buộc chọn chủ hộ mới nếu hộ còn thành viên
+            other_active = apt.residents.filter(
+                Resident.id != res.id, Resident.status.in_(ACTIVE_RES_STATUSES)
+            ).all()
+            if res.is_owner and change_type in ("Chuyển đi", "Qua đời"):
+                if other_active and not new_owner_id:
+                    flash(
+                        "Nhân khẩu này đang là Chủ hộ! Bắt buộc chọn một thành viên khác làm Chủ hộ mới trước khi lưu biến động.",
+                        "danger",
+                    )
+                    return redirect(url_for("residents.apartment_detail", apt_id=apt.id))
+                res.is_owner = False
+                if new_owner_id:
+                    new_owner_res = db.get_or_404(Resident, new_owner_id)
+                    new_owner_res.is_owner = True
+                    new_owner_res.relationship = "Chủ hộ"
+                    apt.current_owner_name = new_owner_res.full_name
+                    apt.owner_name_unsigned = strip_accents(new_owner_res.full_name)
+                    db.session.add(
+                        ResidenceChange(
+                            resident_id=new_owner_res.id,
+                            apartment_id=apt.id,
+                            change_type="Đổi chủ hộ",
+                            effective_date=eff_date,
+                            note=f"Tiếp nhận vai trò Chủ hộ thay cho {res.full_name}",
+                            recorded_by=user.id,
+                        )
+                    )
+                else:
+                    apt.current_owner_name = ""
+                    apt.owner_name_unsigned = ""
+                    apt.status = APT_VACANT
+
+            old_st = res.status
+            if change_type == "Chuyển đi":
+                res.status = RES_MOVED_OUT
+            elif change_type == "Qua đời":
+                res.status = RES_DECEASED
+
+            db.session.add(
+                ResidenceChange(
+                    resident_id=res.id,
+                    apartment_id=apt.id,
+                    change_type=change_type,
+                    effective_date=eff_date,
+                    note=note,
+                    recorded_by=user.id,
+                )
+            )
+            log_audit(
+                user.id,
+                "RESIDENCE_CHANGE",
+                "residents",
+                res.id,
+                old_value=old_st,
+                new_value=res.status,
+                reason=f"{change_type}: {note}",
+            )
+            db.session.commit()
+            flash(f"Đã ghi nhận biến động '{change_type}' cho {res.full_name}.", "success")
+
+        return redirect(url_for("residents.apartment_detail", apt_id=apt.id))
+
+    residents = apt.residents.order_by(Resident.is_owner.desc(), Resident.status.asc(), Resident.full_name.asc()).all()
+    active_members = [r for r in residents if r.status in ACTIVE_RES_STATUSES]
+    histories = apt.owner_histories.all()
+    change_logs = (
+        ResidenceChange.query.join(Resident)
+        .filter(Resident.apartment_id == apt.id)
+        .order_by(ResidenceChange.effective_date.desc(), ResidenceChange.id.desc())
+        .all()
+    )
+    return render_template(
+        "residents/apartment_detail.html",
+        apt=apt,
+        residents=residents,
+        active_members=active_members,
+        histories=histories,
+        change_logs=change_logs,
+        today_iso=date.today().isoformat(),
+    )
+
+
+@residents_bp.route("/temp-residences", methods=["GET", "POST"])
+@role_required(ROLE_ADMIN, ROLE_STAFF)
+def temp_residences():
+    user = get_current_user()
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "create":
+            apt_id = int(request.form.get("apartment_id", 0))
+            resident_id = request.form.get("resident_id", type=int) or None
+            rtype = request.form.get("type", RES_TEMP_RESIDENCE)
+            full_name = request.form.get("full_name", "").strip()
+            cccd = request.form.get("cccd", "").strip()
+            address = request.form.get("address", "").strip()
+            destination = request.form.get("destination", "").strip()
+            reason = request.form.get("reason", "").strip()
+            start_d = datetime.strptime(request.form.get("start_date"), "%Y-%m-%d").date()
+            end_d = datetime.strptime(request.form.get("end_date"), "%Y-%m-%d").date()
+
+            linked_res = db.session.get(Resident, resident_id) if resident_id else None
+            if linked_res:
+                full_name = full_name or linked_res.full_name
+                cccd = cccd or (linked_res.cccd or "")
+                apt_id = linked_res.apartment_id
+
+            if not full_name:
+                flash("Họ và tên người khai báo là bắt buộc.", "danger")
+            elif cccd and (len(cccd) != 12 or not cccd.isdigit()):
+                flash("Số CCCD phải gồm đúng 12 chữ số.", "danger")
+            elif end_d < start_d:
+                flash("Thời hạn không hợp lệ: 'Đến ngày' phải lớn hơn hoặc bằng 'Từ ngày'.", "danger")
+            else:
+                tr = TempResidence(
+                    apartment_id=apt_id,
+                    resident_id=linked_res.id if linked_res else None,
+                    type=rtype,
+                    full_name=full_name,
+                    cccd=cccd,
+                    address=address,
+                    destination=destination,
+                    reason=reason,
+                    start_date=start_d,
+                    end_date=end_d,
+                    status=STATUS_ACTIVE,
+                    recorded_by=user.id,
+                )
+                db.session.add(tr)
+                if linked_res and rtype == RES_TEMP_ABSENCE:
+                    linked_res.status = RES_TEMP_ABSENCE
+                db.session.flush()
+                log_audit(user.id, "CREATE_TEMP_RESIDENCE", "temp_residences", tr.id, new_value=f"{full_name} ({rtype})")
+                db.session.commit()
+                flash(f"Đã ghi nhận khai báo {rtype} cho {full_name}.", "success")
+
+        elif action == "end":
+            tr = db.get_or_404(TempResidence, int(request.form.get("temp_id", 0)))
+            tr.status = STATUS_ENDED
+            if tr.resident_id:
+                linked = db.session.get(Resident, tr.resident_id)
+                if linked and linked.status == RES_TEMP_ABSENCE:
+                    linked.status = RES_PERMANENT
+            log_audit(user.id, "END_TEMP_RESIDENCE", "temp_residences", tr.id, new_value=STATUS_ENDED)
+            db.session.commit()
+            flash("Đã kết thúc hiệu lực hồ sơ tạm trú/tạm vắng.", "success")
+
+        return redirect(url_for("residents.temp_residences"))
+
+    records = TempResidence.query.order_by(TempResidence.end_date.asc()).all()
+    apts = Apartment.query.order_by(Apartment.code.asc()).all()
+    all_residents = Resident.query.filter(Resident.status.in_([RES_PERMANENT, RES_TEMP_RESIDENCE])).order_by(Resident.full_name.asc()).all()
+    return render_template(
+        "residents/temp_residences.html",
+        records=records,
+        apartments=apts,
+        all_residents=all_residents,
+    )

@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% from "macros.html" import kpi_card %}
+{% block title %}Tổng quan — BlueMoon{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+  <div>
+    <h1 class="bm-page-title">Tổng quan chung cư</h1>
+    <div class="bm-page-subtitle">Hôm nay {{ today_vn }} · Xin chào {{ current_user.full_name }} ({{ current_user.role_label }})</div>
+  </div>
+  {% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
+    <a href="{{ url_for('payments.collect') }}" class="btn btn-bm-primary">
+      <i class="bi bi-cash-coin"></i> Mở quầy thu phí
+    </a>
+  {% endif %}
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-12 col-sm-6 col-xl-3">
+    {{ kpi_card("Căn hộ đang ở", occupied_apts ~ " / " ~ total_apts, "Tổng số căn hộ / Kiot / Penthouse", "bi-buildings", "text-primary") }}
+  </div>
+  <div class="col-12 col-sm-6 col-xl-3">
+    {{ kpi_card("Nhân khẩu hiện diện", active_residents, "Thường trú, tạm trú & tạm vắng", "bi-people", "text-success") }}
+  </div>
+  <div class="col-12 col-sm-6 col-xl-3">
+    {% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
+      {{ kpi_card("Tổng công nợ chưa thu", total_debt|vnd, debt_apts_count ~ " căn hộ chưa nộp đủ", "bi-wallet2", "text-danger") }}
+    {% else %}
+      {{ kpi_card("Tạm trú sắp hết hạn", expiring_temps|length, "Trong vòng 7 ngày tới", "bi-clock-history", "text-warning") }}
+    {% endif %}
+  </div>
+  <div class="col-12 col-sm-6 col-xl-3">
+    {% if latest_period and current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
+      {{ kpi_card("Kỳ " ~ latest_period.period_month|period_vn, period_paid|vnd, "Trên tổng phải thu " ~ period_due|vnd, "bi-calendar-check", "text-info") }}
+    {% else %}
+      {{ kpi_card("Đợt đóng góp đang mở", active_campaigns|length, "Các quỹ vận động tự nguyện", "bi-heart", "text-danger") }}
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3">
+  {% if expiring_temps %}
+  <div class="col-12 col-lg-5">
+    <div class="bm-card h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0"><i class="bi bi-exclamation-circle text-warning me-2"></i>Tạm trú / Tạm vắng sắp hết hạn</h5>
+        {% if current_user.role in ('ADMIN', 'STAFF') %}
+          <a href="{{ url_for('residents.temp_residences') }}" class="small text-decoration-none">Xem tất cả</a>
+        {% endif %}
+      </div>
+      {% for tr in expiring_temps %}
+        <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+          <div>
+            <div class="fw-semibold">{{ tr.full_name }} <span class="text-muted small">({{ tr.apartment.code }})</span></div>
+            <div class="small text-muted">{{ tr.type|status_label }} · Hết hạn: {{ tr.end_date|date_vn }}</div>
+          </div>
+          <span class="bm-badge bm-badge-amber">Sắp hết hạn</span>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
+  <div class="col-12 {{ 'col-lg-7' if expiring_temps else '' }}">
+    <div class="bm-card h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0"><i class="bi bi-receipt text-primary me-2"></i>Giao dịch thu phí gần đây</h5>
+        <a href="{{ url_for('payments.collect') }}" class="small text-decoration-none">Thu phí ngay</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table bm-table">
+          <thead>
+            <tr>
+              <th>Mã phiếu</th>
+              <th>Căn hộ</th>
+              <th>Số tiền</th>
+              <th>Hình thức</th>
+              <th>Ngày thu</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in recent_payments %}
+            <tr>
+              <td class="fw-semibold">{{ p.receipt_no }}</td>
+              <td>{{ p.apartment.code }}</td>
+              <td class="fw-semibold">{{ p.total_amount|vnd }}</td>
+              <td>{{ p.method|status_label }}</td>
+              <td class="text-muted">{{ p.paid_at|datetime_vn }}</td>
+              <td class="text-end">
+                <a href="{{ url_for('payments.receipt', payment_id=p.id, reprint=1) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
+                  <i class="bi bi-printer"></i> In
+                </a>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-center text-muted py-4">Chưa có giao dịch nào.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

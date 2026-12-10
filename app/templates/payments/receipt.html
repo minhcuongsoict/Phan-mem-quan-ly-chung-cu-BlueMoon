@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Phiếu thu {{ payment.receipt_no }} — BlueMoon{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 no-print">
+  <a href="{{ url_for('payments.collect', apt_id=payment.apartment_id) }}" class="btn btn-light border">
+    <i class="bi bi-arrow-left"></i> Quay lại quầy thu phí
+  </a>
+  <button onclick="window.print()" class="btn btn-bm-primary">
+    <i class="bi bi-printer"></i> In phiếu thu / Lưu PDF (Mẫu 02)
+  </button>
+</div>
+
+<div class="bm-card mx-auto" style="max-width: 780px; padding: 32px;">
+  <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
+    <div>
+      <div class="fw-bold fs-5">BAN QUẢN TRỊ CHUNG CƯ BLUEMOON</div>
+      <div class="small text-muted">Địa chỉ: Ngã tư Văn Phú, Hà Nội</div>
+    </div>
+    <div class="text-end">
+      <div class="fw-bold">Số phiếu: {{ payment.receipt_no }}</div>
+      <div class="small text-muted">Ngày giờ thu: {{ payment.paid_at|datetime_vn }}</div>
+      <div class="mt-1">
+        {% if is_reprint %}
+          <span class="bm-badge bm-badge-gray">BẢN SAO</span>
+        {% else %}
+          <span class="bm-badge bm-badge-green">Bản gốc</span>
+        {% endif %}
+        {% if payment.is_adjusted %}
+          <span class="bm-badge bm-badge-amber ms-1">ĐÃ ĐIỀU CHỈNH</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <h3 class="text-center fw-bold my-4">PHIẾU THU TIỀN</h3>
+
+  <div class="row mb-3">
+    <div class="col-sm-6">
+      <div><strong>Họ tên người nộp:</strong> {{ payment.payer_name or payment.apartment.current_owner_name }}</div>
+      <div><strong>Mã căn hộ:</strong> {{ payment.apartment.code }} (Tầng {{ payment.apartment.floor }} · {{ payment.apartment.area_m2 }} m²)</div>
+    </div>
+    <div class="col-sm-6">
+      <div><strong>Hình thức thanh toán:</strong> {{ payment.method|status_label }}{% if payment.bank_ref %} (Mã GD: <code>{{ payment.bank_ref }}</code>){% endif %}</div>
+      <div><strong>Ghi chú:</strong> {{ payment.note or '—' }}</div>
+    </div>
+  </div>
+
+  <table class="table table-bordered bm-table mb-3">
+    <thead>
+      <tr>
+        <th>STT</th>
+        <th>Kỳ thu</th>
+        <th>Tên khoản thu / Quỹ đóng góp</th>
+        <th class="text-end">Số tiền phân bổ (VNĐ)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in allocations %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>
+          {% if a.invoice %}
+            {{ a.invoice.billing_period.period_month|period_vn }}
+          {% else %}
+            Đóng góp tự nguyện
+          {% endif %}
+        </td>
+        <td>
+          {% if a.invoice %}
+            {{ a.invoice.fee_type.name }}
+          {% elif a.campaign %}
+            {{ a.campaign.name }}
+          {% endif %}
+        </td>
+        <td class="text-end fw-semibold">{{ a.allocated_amount|vnd }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <th colspan="3" class="text-end">Tổng số tiền đã thu:</th>
+        <th class="text-end fs-5 text-primary">{{ payment.total_amount|vnd }}</th>
+      </tr>
+    </tfoot>
+  </table>
+
+  <div class="mb-2">
+    <strong>Số tiền bằng chữ:</strong> <em>{{ payment.total_amount|money_words }}</em>
+  </div>
+  <div class="mb-4 small text-muted">
+    <strong>Số nợ bắt buộc còn lại của căn hộ sau giao dịch:</strong>
+    <strong class="{{ 'text-danger' if payment.remaining_debt_snapshot > 0 else 'text-success' }}">
+      {{ payment.remaining_debt_snapshot|vnd }}
+    </strong>
+  </div>
+
+  <div class="row text-center pt-3">
+    <div class="col-6">
+      <div class="fw-semibold">Người nộp tiền</div>
+      <div class="small text-muted mb-4">(Ký, ghi rõ họ tên)</div>
+      <div class="fw-medium mt-4">{{ payment.payer_name or payment.apartment.current_owner_name }}</div>
+    </div>
+    <div class="col-6">
+      <div class="fw-semibold">Thủ quỹ / Người thu tiền</div>
+      <div class="small text-muted mb-4">(Ký, ghi rõ họ tên)</div>
+      <div class="fw-bold mt-4">{{ payment.collector.full_name }}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Xem trước Import Excel — BlueMoon{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+  <div>
+    <a href="{{ url_for('residents.apartments') }}" class="small text-decoration-none text-muted"><i class="bi bi-arrow-left"></i> Hủy và quay lại danh sách</a>
+    <h1 class="bm-page-title mt-1">Xem trước dữ liệu Import Excel (US-26)</h1>
+    <div class="bm-page-subtitle">
+      Hợp lệ: <strong class="text-success">{{ valid_rows|length }}</strong> dòng ·
+      Nghi trùng khác dấu: <strong class="text-warning">{{ suspected_rows|length }}</strong> dòng ·
+      Lỗi / Trùng mã: <strong class="text-danger">{{ error_rows|length }}</strong> dòng
+    </div>
+  </div>
+  {% if error_rows or suspected_rows %}
+  <a href="{{ url_for('residents.export_import_errors') }}" class="bm-pill-btn bm-pill-amber">
+    <i class="bi bi-file-earmark-excel"></i> Xuất danh sách dòng lỗi (.xlsx)
+  </a>
+  {% endif %}
+</div>
+
+<form action="{{ url_for('residents.import_confirm') }}" method="post">
+  {% if suspected_rows %}
+  <div class="bm-card mb-4 border-warning">
+    <h5 class="fw-bold text-warning mb-2"><i class="bi bi-exclamation-triangle me-2"></i>Cảnh báo nghi trùng tên khác dấu ({{ suspected_rows|length }})</h5>
+    <p class="small text-muted mb-3">Tích chọn những dòng bạn vẫn muốn nhập hoặc chuẩn hóa lại dấu chủ hộ:</p>
+    <div class="table-responsive">
+      <table class="table bm-table">
+        <thead>
+          <tr>
+            <th>Chọn</th>
+            <th>Dòng</th>
+            <th>Mã căn</th>
+            <th>Tầng / Loại / m²</th>
+            <th>Chủ hộ trong file</th>
+            <th>Cảnh báo chi tiết</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in suspected_rows %}
+          <tr>
+            <td><input type="checkbox" name="approve_suspect" value="{{ r.row_no }}" class="form-check-input"></td>
+            <td>#{{ r.row_no }}</td>
+            <td class="fw-semibold">{{ r.code }}</td>
+            <td>T{{ r.floor }} · {{ r.unit_type }} · {{ r.area_m2 }}m²</td>
+            <td>{{ r.owner_name }}</td>
+            <td class="text-warning">{{ r.reason }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if error_rows %}
+  <div class="bm-card mb-4 border-danger">
+    <h5 class="fw-bold text-danger mb-2"><i class="bi bi-x-circle me-2"></i>Các dòng bị từ chối nhập ({{ error_rows|length }})</h5>
+    <div class="table-responsive">
+      <table class="table bm-table">
+        <thead>
+          <tr>
+            <th>Dòng</th>
+            <th>Mã căn</th>
+            <th>Tầng / Diện tích</th>
+            <th>Chủ hộ</th>
+            <th>Nguyên nhân lỗi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in error_rows %}
+          <tr>
+            <td>#{{ r.row_no }}</td>
+            <td class="fw-semibold">{{ r.code or '—' }}</td>
+            <td>T{{ r.floor }} · {{ r.area_m2 }}m²</td>
+            <td>{{ r.owner_name or '—' }}</td>
+            <td class="text-danger">{{ r.reason }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="bm-card mb-4">
+    <h5 class="fw-bold text-success mb-3"><i class="bi bi-check-circle me-2"></i>Dòng hợp lệ sẵn sàng nhập ({{ valid_rows|length }})</h5>
+    <div class="table-responsive">
+      <table class="table bm-table">
+        <thead>
+          <tr>
+            <th>Dòng</th>
+            <th>Mã căn</th>
+            <th>Tầng</th>
+            <th>Loại căn</th>
+            <th>Diện tích (m²)</th>
+            <th>Chủ hộ</th>
+            <th>SĐT</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in valid_rows %}
+          <tr>
+            <td>#{{ r.row_no }}</td>
+            <td class="fw-semibold">{{ r.code }}</td>
+            <td>{{ r.floor }}</td>
+            <td>{{ r.unit_type|status_label }}</td>
+            <td>{{ r.area_m2 }}</td>
+            <td>{{ r.owner_name or 'Trống' }}</td>
+            <td>{{ r.phone or '—' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="text-center text-muted py-3">Không có dòng mới hợp lệ hoàn toàn.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="d-flex justify-content-end gap-2">
+    <a href="{{ url_for('residents.apartments') }}" class="btn btn-light border">Hủy bỏ</a>
+    <button type="submit" class="btn btn-bm-primary" {{ 'disabled' if not valid_rows and not suspected_rows else '' }}>
+      <i class="bi bi-check2-all"></i> Xác nhận lưu dữ liệu hợp lệ
+    </button>
+  </div>
+</form>
+{% endblock %}

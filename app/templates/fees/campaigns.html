@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Đợt đóng góp tự nguyện — BlueMoon{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+  <div>
+    <h1 class="bm-page-title">Đợt vận động đóng góp tự nguyện (SCR-09)</h1>
+    <div class="bm-page-subtitle">Ghi nhận đóng góp tùy tâm · Không bao giờ phát sinh công nợ cho hộ không tham gia</div>
+  </div>
+  {% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
+  <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addCampModal">
+    <i class="bi bi-plus-lg"></i> Mở đợt đóng góp
+  </button>
+  {% endif %}
+</div>
+
+<div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+  {% for row in camp_rows %}
+  {% set c = row.campaign %}
+  <div class="col">
+    <div class="bm-card h-100 d-flex flex-column">
+      <div class="d-flex justify-content-between align-items-start mb-1">
+        <div class="bm-card-title">{{ c.name }}</div>
+        {% if c.is_open_for_donation %}
+          <span class="bm-badge bm-badge-green">Đang vận động</span>
+        {% elif c.is_expired and c.status == 'ACTIVE' %}
+          <span class="bm-badge bm-badge-amber">Đã hết hạn</span>
+        {% else %}
+          <span class="bm-badge bm-badge-gray">Đã đóng</span>
+        {% endif %}
+      </div>
+      <p class="small text-muted mb-3">{{ c.description or 'Đợt vận động tự nguyện của BQT.' }}</p>
+
+      <div class="bm-card-meta">
+        <i class="bi bi-calendar-event text-primary"></i>
+        <span>{{ c.start_date|date_vn }} → {{ c.end_date|date_vn if c.end_date else 'Không thời hạn' }}</span>
+      </div>
+      <div class="bm-card-meta">
+        <i class="bi bi-people text-success"></i>
+        <span><strong>{{ row.apt_count }}</strong> hộ đã tham gia</span>
+      </div>
+      <div class="bm-card-meta mb-3">
+        <i class="bi bi-cash-stack text-danger"></i>
+        <span>Tổng đã quyên góp: <strong>{{ row.total|vnd }}</strong></span>
+      </div>
+
+      <div class="mt-auto d-flex flex-wrap gap-2">
+        {% if c.is_open_for_donation %}
+        <a href="{{ url_for('payments.collect') }}#voluntary" class="bm-pill-btn bm-pill-blue flex-fill">
+          <i class="bi bi-heart"></i> Ghi nhận đóng góp
+        </a>
+        {% endif %}
+        {% if current_user.role == 'ADMIN' %}
+        <button class="bm-pill-btn bm-pill-purple" data-bs-toggle="modal" data-bs-target="#extModal{{ c.id }}">
+          Gia hạn
+        </button>
+        {% endif %}
+        {% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
+        <form method="post">
+          <input type="hidden" name="action" value="toggle">
+          <input type="hidden" name="campaign_id" value="{{ c.id }}">
+          <button class="bm-pill-btn bm-pill-amber">{{ 'Đóng quỹ' if c.status == 'ACTIVE' else 'Mở lại' }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if current_user.role == 'ADMIN' %}
+  <div class="modal fade" id="extModal{{ c.id }}" tabindex="-1">
+    <div class="modal-dialog">
+      <form method="post" class="modal-content">
+        <input type="hidden" name="action" value="extend">
+        <input type="hidden" name="campaign_id" value="{{ c.id }}">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold">Gia hạn đợt: {{ c.name }}</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <label class="form-label fw-medium">Ngày kết thúc mới</label>
+          <input type="date" name="new_end_date" class="form-control" value="{{ c.end_date.isoformat() if c.end_date else '' }}" required>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+          <button type="submit" class="btn btn-bm-primary">Lưu gia hạn</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+  {% endfor %}
+</div>
+
+{% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
+<div class="modal fade" id="addCampModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form method="post" class="modal-content">
+      <input type="hidden" name="action" value="create">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold">Mở đợt đóng góp tự nguyện (US-14)</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-medium">Tên quỹ / đợt vận động</label>
+          <input type="text" name="name" class="form-control" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Mô tả</label>
+          <textarea name="description" class="form-control" rows="2"></textarea>
+        </div>
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label fw-medium">Từ ngày</label>
+            <input type="date" name="start_date" class="form-control" required>
+          </div>
+          <div class="col-6">
+            <label class="form-label fw-medium">Đến ngày</label>
+            <input type="date" name="end_date" class="form-control" required>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="submit" class="btn btn-bm-primary">Tạo đợt đóng góp</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

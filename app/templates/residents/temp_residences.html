@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Tạm trú / Tạm vắng — BlueMoon{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+  <div>
+    <h1 class="bm-page-title">Khai báo Tạm trú / Tạm vắng (UC-07)</h1>
+    <div class="bm-page-subtitle">Tuân thủ Luật Cư trú 2020 · Tự chuyển Hết hiệu lực khi quá hạn & cảnh báo trước 7 ngày</div>
+  </div>
+  <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addTempModal">
+    <i class="bi bi-plus-lg"></i> Khai báo mới
+  </button>
+</div>
+
+<div class="bm-table-wrap">
+  <div class="table-responsive">
+    <table class="table bm-table">
+      <thead>
+        <tr>
+          <th>Căn hộ</th>
+          <th>Họ và tên</th>
+          <th>Loại</th>
+          <th>CCCD</th>
+          <th>Nơi thường trú → Phòng / Nơi đến</th>
+          <th>Thời hạn</th>
+          <th>Trạng thái</th>
+          <th class="text-end">Thao tác</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in records %}
+        <tr>
+          <td class="fw-semibold">{{ r.apartment.code }}</td>
+          <td>{{ r.full_name }}</td>
+          <td>{{ r.type|status_label }}</td>
+          <td>{{ r.cccd or '—' }}</td>
+          <td class="small">{{ r.address or '—' }} → <strong>{{ r.destination or r.apartment.code }}</strong></td>
+          <td>{{ r.start_date|date_vn }} → {{ r.end_date|date_vn }}</td>
+          <td>
+            {% if r.is_expiring_soon %}
+              <span class="bm-badge bm-badge-amber">Sắp hết hạn (≤ 7 ngày)</span>
+            {% elif r.effective_status == 'ACTIVE' %}
+              <span class="bm-badge bm-badge-green">Đang hiệu lực</span>
+            {% else %}
+              <span class="bm-badge bm-badge-gray">Hết hiệu lực</span>
+            {% endif %}
+          </td>
+          <td class="text-end">
+            {% if r.effective_status == 'ACTIVE' %}
+            <form method="post" class="d-inline">
+              <input type="hidden" name="action" value="end">
+              <input type="hidden" name="temp_id" value="{{ r.id }}">
+              <button class="bm-pill-btn bm-pill-amber py-1 px-2">Kết thúc sớm</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center text-muted py-4">Chưa có hồ sơ tạm trú / tạm vắng nào.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal fade" id="addTempModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form method="post" class="modal-content">
+      <input type="hidden" name="action" value="create">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold">Khai báo tạm trú / tạm vắng</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label class="form-label fw-medium">Loại khai báo</label>
+            <select name="type" class="form-select">
+              <option value="TEMPORARY_RESIDENCE">Tạm trú (người thuê / ở nhờ)</option>
+              <option value="TEMPORARY_ABSENCE">Tạm vắng (nhân khẩu đi xa)</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label fw-medium">Căn hộ</label>
+            <select name="apartment_id" class="form-select">
+              {% for a in apartments %}
+                <option value="{{ a.id }}">{{ a.code }} - {{ a.current_owner_name or 'Trống' }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Chọn nhân khẩu có sẵn (nếu khai Tạm vắng)</label>
+          <select name="resident_id" class="form-select">
+            <option value="">-- Khách tạm trú mới / Nhập tay bên dưới --</option>
+            {% for res in all_residents %}
+              <option value="{{ res.id }}">{{ res.apartment.code }} - {{ res.full_name }} ({{ res.cccd or 'Không CCCD' }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-7">
+            <label class="form-label fw-medium">Họ và tên</label>
+            <input type="text" name="full_name" class="form-control" placeholder="Bỏ trống nếu đã chọn nhân khẩu trên">
+          </div>
+          <div class="col-5">
+            <label class="form-label fw-medium">CCCD (12 số)</label>
+            <input type="text" name="cccd" maxlength="12" class="form-control">
+          </div>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label class="form-label fw-medium">Từ ngày</label>
+            <input type="date" name="start_date" class="form-control" required>
+          </div>
+          <div class="col-6">
+            <label class="form-label fw-medium">Đến ngày</label>
+            <input type="date" name="end_date" class="form-control" required>
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Địa chỉ thường trú gốc</label>
+          <input type="text" name="address" class="form-control" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Số phòng tạm trú hoặc nơi chuyển đến tạm vắng</label>
+          <input type="text" name="destination" class="form-control" required>
+        </div>
+        <div class="mb-0">
+          <label class="form-label fw-medium">Lý do</label>
+          <input type="text" name="reason" class="form-control" required>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="submit" class="btn btn-bm-primary">Lưu khai báo</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
