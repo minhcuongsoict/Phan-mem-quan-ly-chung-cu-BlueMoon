@@ -7,9 +7,13 @@
     <h1 class="bm-page-title">Khai báo Tạm trú / Tạm vắng (UC-07)</h1>
     <div class="bm-page-subtitle">Tuân thủ Luật Cư trú 2020 · Tự chuyển Hết hiệu lực khi quá hạn & cảnh báo trước 7 ngày</div>
   </div>
+  {% if can_manage %}
   <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addTempModal">
     <i class="bi bi-plus-lg"></i> Khai báo mới
   </button>
+  {% else %}
+  <span class="bm-badge bm-badge-blue">Chế độ giám sát (Chỉ đọc)</span>
+  {% endif %}
 </div>
 
 <div class="bm-table-wrap">
@@ -24,7 +28,7 @@
           <th>Nơi thường trú → Phòng / Nơi đến</th>
           <th>Thời hạn</th>
           <th>Trạng thái</th>
-          <th class="text-end">Thao tác</th>
+          {% if can_manage %}<th class="text-end">Thao tác</th>{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -45,15 +49,18 @@
               <span class="bm-badge bm-badge-gray">Hết hiệu lực</span>
             {% endif %}
           </td>
+          {% if can_manage %}
           <td class="text-end">
             {% if r.effective_status == 'ACTIVE' %}
             <form method="post" class="d-inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="action" value="end">
               <input type="hidden" name="temp_id" value="{{ r.id }}">
               <button class="bm-pill-btn bm-pill-amber py-1 px-2">Kết thúc sớm</button>
             </form>
             {% endif %}
           </td>
+          {% endif %}
         </tr>
         {% else %}
         <tr><td colspan="8" class="text-center text-muted py-4">Chưa có hồ sơ tạm trú / tạm vắng nào.</td></tr>
@@ -63,9 +70,11 @@
   </div>
 </div>
 
+{% if can_manage %}
 <div class="modal fade" id="addTempModal" tabindex="-1">
   <div class="modal-dialog">
     <form method="post" class="modal-content">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Khai báo tạm trú / tạm vắng</h5>
@@ -138,4 +147,5 @@
     </form>
   </div>
 </div>
+{% endif %}
 {% endblock %}

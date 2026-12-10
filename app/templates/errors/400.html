@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Yêu cầu không hợp lệ — BlueMoon{% endblock %}
+{% block content %}
+<div class="bm-card text-center py-5 mx-auto" style="max-width: 500px;">
+  <div class="fs-1 text-warning mb-2"><i class="bi bi-shield-lock"></i></div>
+  <h2 class="h4 fw-bold">400 — Phiên biểu mẫu hết hạn hoặc thiếu mã CSRF</h2>
+  <p class="text-muted">{{ reason or 'Yêu cầu gửi lên không kèm mã xác thực bảo mật hợp lệ. Vui lòng tải lại trang và thử lại.' }}</p>
+  <a href="{{ url_for('dashboard') }}" class="btn btn-bm-primary">Quay lại trang chủ</a>
+</div>
+{% endblock %}

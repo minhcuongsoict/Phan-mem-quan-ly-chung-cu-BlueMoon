@@ -1,11 +1,70 @@
-"""Hàm tiện ích nghiệp vụ: chuẩn hóa tiếng Việt, định dạng tiền/ngày, Audit Log, Excel."""
+"""Hàm tiện ích nghiệp vụ: parse an toàn, chuẩn hóa tiếng Việt, định dạng tiền/ngày, Audit Log, Excel."""
 
 import io
+import math
+import re
 from datetime import datetime, date
 from unidecode import unidecode
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
 from app.models import AuditLog, STATUS_LABELS, UNIT_TYPE_LABELS, db
+
+_THOUSAND_GROUP_RE = re.compile(r"^[+-]?\d{1,3}([.,]\d{3})+$")
+_PLAIN_INT_RE = re.compile(r"^[+-]?\d+$")
+
+
+def parse_int(value, default: int | None = None) -> int | None:
+    """Chuyển chuỗi nhập liệu sang số nguyên an toàn (hỗ trợ cả kiểu gõ '1.000.000' hoặc '500,000')."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value
+    s = str(value).strip().replace(" ", "")
+    if not s:
+        return default
+    if _THOUSAND_GROUP_RE.match(s):
+        s = s.replace(".", "").replace(",", "")
+        return int(s)
+    if _PLAIN_INT_RE.match(s):
+        return int(s)
+    return default
+
+
+def parse_float(value, default: float | None = None) -> float | None:
+    """Chuyển chuỗi nhập liệu sang số thực an toàn (hỗ trợ cả dấu phẩy thập phân '85,5')."""
+    if value is None:
+        return default
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value) if math.isfinite(float(value)) else default
+    s = str(value).strip().replace(" ", "")
+    if not s:
+        return default
+    if s.count(",") == 1 and s.count(".") == 0:
+        s = s.replace(",", ".")
+    try:
+        num = float(s)
+        return num if math.isfinite(num) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_date(value, default: date | None = None) -> date | None:
+    """Chuyển chuỗi YYYY-MM-DD sang datetime.date an toàn không gây lỗi 500."""
+    if value is None:
+        return default
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    s = str(value).strip()
+    if not s:
+        return default
+    try:
+        return datetime.strptime(s, "%Y-%m-%d").date()
+    except ValueError:
+        return default
 
 
 def strip_accents(text: str) -> str:

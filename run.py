@@ -15,7 +15,13 @@ def ensure_database_initialized() -> None:
 
 if __name__ == "__main__":
     ensure_database_initialized()
-    host = os.getenv("HOST", "127.0.0.1")
+    host = os.getenv("HOST", "127.0.0.1").strip()
     port = int(os.getenv("PORT", "5000"))
-    debug = os.getenv("FLASK_DEBUG", "1") == "1"
+    debug = os.getenv("FLASK_DEBUG", "0") == "1"
+
+    # Chặn lộ Werkzeug Debugger ra mạng LAN nếu mở HOST != localhost
+    if host not in ("127.0.0.1", "localhost") and debug:
+        print("[CẢNH BÁO BẢO MẬT] Đang mở HOST ra mạng LAN -> Tự động tắt FLASK_DEBUG để bảo vệ máy chủ.")
+        debug = False
+
     app.run(host=host, port=port, debug=debug)

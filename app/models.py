@@ -34,10 +34,10 @@ ROLE_TREASURER = "TREASURER"
 ROLE_STAFF = "STAFF"
 
 ROLE_LABELS = {
-    ROLE_ADMIN: "Trưởng ban (Admin)",
-    ROLE_ACCOUNTANT: "Kế toán",
-    ROLE_TREASURER: "Thủ quỹ",
-    ROLE_STAFF: "Cán bộ BQT",
+    ROLE_ADMIN: "Trưởng BQT (Quản trị & Giám sát)",
+    ROLE_ACCOUNTANT: "Kế toán BQT",
+    ROLE_TREASURER: "Thủ quỹ (Thu ngân)",
+    ROLE_STAFF: "Quản lý Cư dân",
 }
 
 UNIT_KIOT = "KIOT"

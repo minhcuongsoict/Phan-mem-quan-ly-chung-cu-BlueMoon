@@ -8,9 +8,21 @@
     <h1 class="bm-page-title">Tổng quan chung cư</h1>
     <div class="bm-page-subtitle">Hôm nay {{ today_vn }} · Xin chào {{ current_user.full_name }} ({{ current_user.role_label }})</div>
   </div>
-  {% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
+  {% if current_user.role == 'TREASURER' %}
     <a href="{{ url_for('payments.collect') }}" class="btn btn-bm-primary">
       <i class="bi bi-cash-coin"></i> Mở quầy thu phí
+    </a>
+  {% elif current_user.role == 'ACCOUNTANT' %}
+    <a href="{{ url_for('payments.adjustments') }}" class="btn btn-bm-primary">
+      <i class="bi bi-sliders"></i> Đối soát & Điều chỉnh
+    </a>
+  {% elif current_user.role == 'ADMIN' %}
+    <a href="{{ url_for('payments.adjustments', tab='audit') }}" class="btn btn-bm-primary">
+      <i class="bi bi-journal-check"></i> Giám sát Nhật ký (Audit Log)
+    </a>
+  {% else %}
+    <a href="{{ url_for('residents.apartments') }}" class="btn btn-bm-primary">
+      <i class="bi bi-buildings"></i> Quản lý căn hộ 30 tầng
     </a>
   {% endif %}
 </div>

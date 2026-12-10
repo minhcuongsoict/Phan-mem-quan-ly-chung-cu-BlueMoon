@@ -1,7 +1,9 @@
-"""Khởi tạo ứng dụng Flask BlueMoon v1.0."""
+"""Khởi tạo ứng dụng Flask BlueMoon v1.0 (tích hợp CSRFProtect & Flask-Migrate)."""
 
 from datetime import date
-from flask import Flask, jsonify, render_template, session
+from flask import Flask, jsonify, render_template
+from flask_migrate import Migrate
+from flask_wtf.csrf import CSRFError, CSRFProtect
 from sqlalchemy import text
 from app.config import Config
 from app.decorators import get_current_user, login_required
@@ -10,15 +12,14 @@ from app.models import (
     Apartment,
     BillingPeriod,
     Campaign,
-    INV_PAID,
     INV_PARTIAL,
     INV_UNPAID,
     Invoice,
     Payment,
-    Resident,
     RES_PERMANENT,
     RES_TEMP_ABSENCE,
     RES_TEMP_RESIDENCE,
+    Resident,
     STATUS_ACTIVE,
     TempResidence,
     db,
@@ -32,11 +33,19 @@ from app.utils import (
     status_label,
 )
 
+csrf = CSRFProtect()
+migrate = Migrate()
 
-def create_app() -> Flask:
+
+def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__)
     app.config.from_object(Config)
+    if test_config:
+        app.config.update(test_config)
+
     db.init_app(app)
+    csrf.init_app(app)
+    migrate.init_app(app, db)
 
     # Đăng ký Jinja2 filters
     app.jinja_env.filters["vnd"] = format_vnd
@@ -46,7 +55,6 @@ def create_app() -> Flask:
     app.jinja_env.filters["status_label"] = status_label
     app.jinja_env.filters["money_words"] = amount_to_words_vn
 
-    # Context processor dùng chung cho toàn bộ template
     @app.context_processor
     def inject_globals():
         return {
@@ -113,6 +121,10 @@ def create_app() -> Flask:
         fk = db.session.execute(text("PRAGMA foreign_keys")).scalar()
         return jsonify({"status": "ok", "foreign_keys": fk})
 
+    @app.errorhandler(CSRFError)
+    def handle_csrf_error(err):
+        return render_template("errors/400.html", reason=err.description), 400
+
     @app.errorhandler(403)
     def forbidden(_err):
         return render_template("errors/403.html"), 403
@@ -120,5 +132,10 @@ def create_app() -> Flask:
     @app.errorhandler(404)
     def not_found(_err):
         return render_template("errors/404.html"), 404
+
+    @app.errorhandler(500)
+    def internal_error(_err):
+        db.session.rollback()
+        return render_template("errors/500.html"), 500
 
     return app

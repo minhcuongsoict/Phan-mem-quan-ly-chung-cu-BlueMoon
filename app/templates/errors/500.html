@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Lỗi xử lý hệ thống — BlueMoon{% endblock %}
+{% block content %}
+<div class="bm-card text-center py-5 mx-auto" style="max-width: 500px;">
+  <div class="fs-1 text-danger mb-2"><i class="bi bi-exclamation-octagon"></i></div>
+  <h2 class="h4 fw-bold">500 — Đã xảy ra lỗi xử lý nội bộ</h2>
+  <p class="text-muted">Giao dịch đã được hoàn tác an toàn. Vui lòng kiểm tra lại dữ liệu nhập và thử lại.</p>
+  <a href="{{ url_for('dashboard') }}" class="btn btn-bm-primary">Về trang Tổng quan</a>
+</div>
+{% endblock %}

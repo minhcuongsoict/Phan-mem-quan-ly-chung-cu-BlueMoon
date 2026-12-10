@@ -8,13 +8,16 @@
     <div class="bm-page-subtitle">Đảm bảo RPO ≤ 24 giờ · Tự động sao lưu lúc 23:00 hằng ngày (giữ tối thiểu 30 bản gần nhất)</div>
   </div>
   <div class="d-flex gap-2">
+    {% if current_user.role == 'ADMIN' %}
     <a href="{{ url_for('auth.export_sql_dump') }}" class="bm-pill-btn bm-pill-blue">
       <i class="bi bi-filetype-sql"></i> Xuất bản .sql
     </a>
+    {% endif %}
     <form method="post" class="d-inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create_backup">
       <button type="submit" class="btn btn-bm-primary">
-        <i class="bi bi-cloud-arrow-down"></i> Sao lưu ngay
+        <i class="bi bi-cloud-arrow-down"></i> Sao lưu ngay lên máy chủ
       </button>
     </form>
   </div>
@@ -38,16 +41,19 @@
       <h5 class="fw-bold mb-2"><i class="bi bi-arrow-counterclockwise text-warning me-2"></i>Khôi phục từ tệp .db</h5>
       {% if current_user.role == 'ADMIN' %}
       <form method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="restore_upload">
         <div class="mb-2">
           <input type="file" name="backup_file" accept=".db" class="form-control form-control-sm" required>
         </div>
-        <button type="submit" class="bm-pill-btn bm-pill-amber" onclick="return confirm('Hệ thống sẽ tự sao lưu bản hiện tại trước khi ghi đè. Tiếp tục khôi phục?')">
-          <i class="bi bi-upload"></i> Tải lên & Khôi phục
+        <button type="submit" class="bm-pill-btn bm-pill-amber" onclick="return confirm('Hệ thống sẽ kiểm định toàn vẹn tệp và tự sao lưu bản hiện tại trước khi ghi đè. Tiếp tục?')">
+          <i class="bi bi-upload"></i> Kiểm định & Khôi phục
         </button>
       </form>
       {% else %}
-      <div class="small text-muted">Kế toán có quyền tạo và tải bản sao lưu; thao tác khôi phục ghi đè CSDL chỉ dành cho Trưởng ban (Admin).</div>
+      <div class="small text-muted">
+        Theo NĐ 13/2023/NĐ-CP về bảo vệ dữ liệu CCCD cư dân: Kế toán BQT được phép kích hoạt tạo bản sao lưu trên máy chủ, còn việc tải tệp CSDL thô (<code>.db</code>/<code>.sql</code>) và khôi phục ghi đè chỉ dành cho Trưởng BQT.
+      </div>
       {% endif %}
     </div>
   </div>
@@ -58,7 +64,7 @@
     <table class="table bm-table">
       <thead>
         <tr>
-          <th>Tên tệp sao lưu</th>
+          <th>Tên tệp sao lưu trên máy chủ</th>
           <th>Thời gian tạo</th>
           <th>Dung lượng</th>
           <th class="text-end">Thao tác</th>
@@ -71,17 +77,20 @@
           <td>{{ b.mtime|datetime_vn }}</td>
           <td>{{ b.size_kb }} KB</td>
           <td class="text-end">
+            {% if current_user.role == 'ADMIN' %}
             <a href="{{ url_for('auth.download_backup', filename=b.name) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
               <i class="bi bi-download"></i> Tải về
             </a>
-            {% if current_user.role == 'ADMIN' %}
             <form method="post" class="d-inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="action" value="restore_existing">
               <input type="hidden" name="filename" value="{{ b.name }}">
               <button type="submit" class="bm-pill-btn bm-pill-amber py-1 px-2" onclick="return confirm('Khôi phục CSDL về thời điểm bản {{ b.name }}?')">
                 Khôi phục
               </button>
             </form>
+            {% else %}
+            <span class="small text-muted">Đã lưu an toàn trên máy chủ</span>
             {% endif %}
           </td>
         </tr>

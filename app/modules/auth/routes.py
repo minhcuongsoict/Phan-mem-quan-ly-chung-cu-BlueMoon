@@ -4,13 +4,13 @@ import io
 import os
 import re
 import sqlite3
-from datetime import datetime, timedelta
-from flask import current_app, flash, redirect, render_template, request, send_file, session, url_for
+from datetime import datetime, timedelta, timezone
+from flask import abort, current_app, flash, redirect, render_template, request, send_file, session, url_for
 from app.decorators import get_current_user, login_required, role_required
 from app.models import ROLE_ACCOUNTANT, ROLE_ADMIN, ROLE_LABELS, User, db, utc_now
 from app.modules.auth import auth_bp
-from app.utils import log_audit
-from scripts.backup_db import create_sqlite_backup
+from app.utils import log_audit, parse_int
+from scripts.backup_db import create_sqlite_backup, validate_sqlite_backup_file
 
 USERNAME_RE = re.compile(r"^[a-z0-9_]{4,30}$")
 PHONE_RE = re.compile(r"^0\d{9}$")
@@ -36,14 +36,14 @@ def login():
             return render_template("auth/login.html")
 
         if not user.is_active:
-            flash("Tài khoản đã bị khóa, vui lòng liên hệ Trưởng ban.", "danger")
+            flash("Tài khoản đã bị khóa, vui lòng liên hệ Trưởng BQT.", "danger")
             return render_template("auth/login.html")
 
         if user.is_locked:
             mins_left = max(1, int((user.locked_until - utc_now()).total_seconds() // 60) + 1)
-            unlock_str = (user.locked_until + timedelta(hours=7)).strftime("%H:%M")
+            local_unlock = user.locked_until.replace(tzinfo=timezone.utc).astimezone().strftime("%H:%M")
             flash(
-                f"Tài khoản đang bị tạm khóa 15 phút (mở lại lúc ~{unlock_str}, còn khoảng {mins_left} phút).",
+                f"Tài khoản đang bị tạm khóa 15 phút (mở lại lúc ~{local_unlock}, còn khoảng {mins_left} phút).",
                 "danger",
             )
             return render_template("auth/login.html")
@@ -55,12 +55,10 @@ def login():
                 log_audit(user.id, "ACCOUNT_LOCKED", "users", user.id, reason="Nhập sai mật khẩu 5 lần liên tiếp")
                 flash("Tài khoản đã bị tạm khóa 15 phút do nhập sai 5 lần liên tiếp.", "danger")
             else:
-                # US-01 AC2: Không tiết lộ trường nào sai
                 flash("Tên đăng nhập hoặc mật khẩu không đúng.", "danger")
             db.session.commit()
             return render_template("auth/login.html")
 
-        # US-01 AC1: Đăng nhập thành công -> đặt bộ đếm về 0 và ghi nhật ký đăng nhập
         user.failed_attempts = 0
         user.locked_until = None
         log_audit(user.id, "LOGIN", "users", user.id, new_value=user.role, reason="Đăng nhập hệ thống thành công")
@@ -149,6 +147,8 @@ def users_list():
     admin = get_current_user()
     if request.method == "POST":
         action = request.form.get("action")
+        target_id = parse_int(request.form.get("user_id"), 0)
+
         if action == "create":
             username = request.form.get("username", "").strip().lower()
             full_name = request.form.get("full_name", "").strip()
@@ -186,13 +186,13 @@ def users_list():
                 flash(f"Đã cấp tài khoản '{username}' (bắt buộc đổi mật khẩu lần đầu).", "success")
 
         elif action == "change_role":
-            target = db.session.get(User, int(request.form.get("user_id", 0)))
+            target = db.session.get(User, target_id) if target_id else None
             new_role = request.form.get("new_role", "")
             if target and new_role in ROLE_LABELS and target.role != new_role:
                 if target.role == ROLE_ADMIN and target.is_active:
                     active_admins = User.query.filter_by(role=ROLE_ADMIN, is_active=True).count()
                     if active_admins <= 1:
-                        flash("Không thể chuyển vai trò của Trưởng ban (Admin) hoạt động cuối cùng.", "danger")
+                        flash("Không thể chuyển vai trò của Trưởng BQT hoạt động cuối cùng.", "danger")
                         return redirect(url_for("auth.users_list"))
                 old_role = target.role
                 target.role = new_role
@@ -209,12 +209,12 @@ def users_list():
                 flash(f"Đã đổi vai trò của '{target.username}' sang {ROLE_LABELS[new_role]}.", "success")
 
         elif action == "toggle_active":
-            target = db.session.get(User, int(request.form.get("user_id", 0)))
+            target = db.session.get(User, target_id) if target_id else None
             if target:
                 if target.role == ROLE_ADMIN and target.is_active:
                     active_admins = User.query.filter_by(role=ROLE_ADMIN, is_active=True).count()
                     if active_admins <= 1:
-                        flash("Không thể khóa tài khoản Trưởng ban (Admin) hoạt động cuối cùng.", "danger")
+                        flash("Không thể khóa tài khoản Trưởng BQT hoạt động cuối cùng.", "danger")
                         return redirect(url_for("auth.users_list"))
                 target.is_active = not target.is_active
                 log_audit(admin.id, "TOGGLE_USER_ACTIVE", "users", target.id, new_value=str(target.is_active))
@@ -222,16 +222,16 @@ def users_list():
                 flash(f"Đã cập nhật trạng thái tài khoản '{target.username}'.", "success")
 
         elif action == "unlock":
-            target = db.session.get(User, int(request.form.get("user_id", 0)))
+            target = db.session.get(User, target_id) if target_id else None
             if target:
                 target.failed_attempts = 0
                 target.locked_until = None
-                log_audit(admin.id, "UNLOCK_USER", "users", target.id, reason="Trưởng ban mở khóa sớm")
+                log_audit(admin.id, "UNLOCK_USER", "users", target.id, reason="Trưởng BQT mở khóa sớm")
                 db.session.commit()
                 flash(f"Đã mở khóa sớm cho '{target.username}'.", "success")
 
         elif action == "reset_password":
-            target = db.session.get(User, int(request.form.get("user_id", 0)))
+            target = db.session.get(User, target_id) if target_id else None
             if target:
                 target.set_password("BlueMoon@2026")
                 target.must_change_password = True
@@ -248,7 +248,7 @@ def users_list():
 
 
 # ==============================================================================
-# SCR-12 / UC-19: SAO LƯU & KHÔI PHỤC CSDL (NFR-010)
+# SCR-12 / UC-19: SAO LƯU & KHÔI PHỤC CSDL (BẢO VỆ DỮ LIỆU CCCD NĐ 13/2023)
 # ==============================================================================
 
 def _get_backup_dir() -> str:
@@ -264,6 +264,21 @@ def _get_db_file_path() -> str:
     return current_app.config["DEFAULT_DB_PATH"]
 
 
+def _perform_safe_restore(src_file: str, db_path: str, backup_dir: str) -> None:
+    """Thực hiện sao lưu an toàn pre_restore rồi mới khôi phục ghi đè từ tệp đã qua kiểm định."""
+    create_sqlite_backup(db_path=db_path, backup_dir=backup_dir, prefix="pre_restore", keep_min=30)
+    db.session.remove()
+    db.engine.dispose()
+    src_conn = sqlite3.connect(src_file)
+    dst_conn = sqlite3.connect(db_path)
+    try:
+        with dst_conn:
+            src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+
+
 @auth_bp.route("/backups", methods=["GET", "POST"])
 @role_required(ROLE_ADMIN, ROLE_ACCOUNTANT)
 def backups():
@@ -276,66 +291,58 @@ def backups():
         if action == "create_backup":
             dest = create_sqlite_backup(db_path=db_path, backup_dir=backup_dir, prefix="bluemoon_manual", keep_min=30)
             fname = os.path.basename(dest)
-            log_audit(user.id, "BACKUP_DATABASE", "system", new_value=fname, reason="Sao lưu CSDL thủ công")
+            log_audit(user.id, "BACKUP_DATABASE", "system", new_value=fname, reason="Tạo bản sao lưu trên máy chủ")
             db.session.commit()
-            flash(f"Đã sao lưu CSDL thành công: {fname}", "success")
+            flash(f"Đã tạo bản sao lưu an toàn trên máy chủ: {fname}", "success")
 
         elif action == "restore_existing":
             if user.role != ROLE_ADMIN:
-                flash("Chỉ Trưởng ban (Admin) mới được phép thực hiện khôi phục ghi đè CSDL.", "danger")
-                return redirect(url_for("auth.backups"))
+                log_audit(user.id, "ACCESS_DENIED", "backups", reason="Chỉ Trưởng BQT được khôi phục CSDL")
+                db.session.commit()
+                abort(403)
             fname = os.path.basename(request.form.get("filename", ""))
             src_file = os.path.join(backup_dir, fname)
-            if not fname or not os.path.isfile(src_file):
-                flash("Không tìm thấy tệp sao lưu đã chọn.", "danger")
+            is_valid, err_msg = validate_sqlite_backup_file(src_file)
+            if not is_valid:
+                flash(f"Không thể khôi phục: {err_msg}", "danger")
             else:
-                # Tự tạo bản backup an toàn trước khi khôi phục
-                create_sqlite_backup(db_path=db_path, backup_dir=backup_dir, prefix="pre_restore", keep_min=30)
-                db.session.remove()
-                db.engine.dispose()
-                src_conn = sqlite3.connect(src_file)
-                dst_conn = sqlite3.connect(db_path)
-                try:
-                    with dst_conn:
-                        src_conn.backup(dst_conn)
-                finally:
-                    dst_conn.close()
-                    src_conn.close()
+                _perform_safe_restore(src_file, db_path, backup_dir)
                 log_audit(user.id, "RESTORE_DATABASE", "system", new_value=fname, reason="Khôi phục CSDL từ bản lưu")
                 db.session.commit()
-                flash(f"Đã khôi phục CSDL từ bản '{fname}' (hệ thống đã tự lưu 1 bản pre_restore trước khi ghi đè).", "success")
+                flash(f"Đã khôi phục CSDL từ '{fname}' thành công.", "success")
 
         elif action == "restore_upload":
             if user.role != ROLE_ADMIN:
-                flash("Chỉ Trưởng ban (Admin) mới được phép khôi phục CSDL từ tệp tải lên.", "danger")
-                return redirect(url_for("auth.backups"))
-            up = request.files.get("backup_file")
-            if not up or not up.filename.endswith(".db"):
-                flash("Vui lòng chọn tệp sao lưu định dạng .db hợp lệ.", "danger")
-            else:
-                ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-                uploaded_path = os.path.join(backup_dir, f"uploaded_{ts}.db")
-                up.save(uploaded_path)
-                create_sqlite_backup(db_path=db_path, backup_dir=backup_dir, prefix="pre_restore", keep_min=30)
-                db.session.remove()
-                db.engine.dispose()
-                src_conn = sqlite3.connect(uploaded_path)
-                dst_conn = sqlite3.connect(db_path)
-                try:
-                    with dst_conn:
-                        src_conn.backup(dst_conn)
-                finally:
-                    dst_conn.close()
-                    src_conn.close()
-                log_audit(user.id, "RESTORE_DATABASE_UPLOAD", "system", new_value=os.path.basename(uploaded_path))
+                log_audit(user.id, "ACCESS_DENIED", "backups", reason="Chỉ Trưởng BQT được khôi phục CSDL từ tệp")
                 db.session.commit()
-                flash("Đã khôi phục CSDL từ tệp tải lên thành công.", "success")
+                abort(403)
+            up = request.files.get("backup_file")
+            if not up or not up.filename or not up.filename.lower().endswith(".db"):
+                flash("Vui lòng chọn tệp sao lưu định dạng .db.", "danger")
+            else:
+                ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                temp_path = os.path.join(backup_dir, f"tmp_validate_{ts}.db")
+                up.save(temp_path)
+                is_valid, err_msg = validate_sqlite_backup_file(temp_path)
+                if not is_valid:
+                    try:
+                        os.remove(temp_path)
+                    except OSError:
+                        pass
+                    flash(f"Tệp tải lên bị từ chối: {err_msg}", "danger")
+                else:
+                    final_uploaded = os.path.join(backup_dir, f"uploaded_{ts}.db")
+                    os.replace(temp_path, final_uploaded)
+                    _perform_safe_restore(final_uploaded, db_path, backup_dir)
+                    log_audit(user.id, "RESTORE_DATABASE_UPLOAD", "system", new_value=os.path.basename(final_uploaded))
+                    db.session.commit()
+                    flash("Đã kiểm định và khôi phục CSDL từ tệp tải lên thành công.", "success")
 
         return redirect(url_for("auth.backups"))
 
     files = []
     for f in os.listdir(backup_dir):
-        if f.endswith(".db"):
+        if f.endswith(".db") and not f.startswith("tmp_validate_"):
             full = os.path.join(backup_dir, f)
             stat = os.stat(full)
             files.append(
@@ -350,19 +357,24 @@ def backups():
 
 
 @auth_bp.route("/backups/download/<path:filename>")
-@role_required(ROLE_ADMIN, ROLE_ACCOUNTANT)
+@role_required(ROLE_ADMIN)
 def download_backup(filename: str):
+    """Chỉ Trưởng BQT (ADMIN) được tải tệp CSDL thô vì chứa dữ liệu CCCD cư dân (NĐ 13/2023/NĐ-CP)."""
+    user = get_current_user()
     safe_name = os.path.basename(filename)
     full = os.path.join(_get_backup_dir(), safe_name)
     if not os.path.isfile(full):
         flash("Tệp sao lưu không tồn tại.", "danger")
         return redirect(url_for("auth.backups"))
+    log_audit(user.id, "DOWNLOAD_BACKUP_DB", "system", new_value=safe_name)
+    db.session.commit()
     return send_file(full, as_attachment=True, download_name=safe_name)
 
 
 @auth_bp.route("/backups/export.sql")
-@role_required(ROLE_ADMIN, ROLE_ACCOUNTANT)
+@role_required(ROLE_ADMIN)
 def export_sql_dump():
+    """Chỉ Trưởng BQT (ADMIN) được tải bản .sql đầy đủ vì chứa bảng nhân khẩu/CCCD."""
     user = get_current_user()
     db_path = _get_db_file_path()
     conn = sqlite3.connect(db_path)

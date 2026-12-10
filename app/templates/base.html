@@ -53,6 +53,7 @@
             <li><a class="dropdown-item py-2" href="{{ url_for('auth.profile') }}"><i class="bi bi-person me-2"></i>Hồ sơ & Đổi mật khẩu</a></li>
             <li>
               <form action="{{ url_for('auth.logout') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="dropdown-item py-2 text-danger"><i class="bi bi-box-arrow-right me-2"></i>Đăng xuất</button>
               </form>
             </li>
@@ -84,7 +85,7 @@
       {% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
       <div class="bm-nav-section">Thu phí & Quỹ</div>
       <a href="{{ url_for('payments.collect') }}" class="bm-nav-link {{ 'active' if ep == 'payments.collect' or ep == 'payments.receipt' else '' }}">
-        <i class="bi bi-cash-coin"></i><span>Quầy thu phí</span>
+        <i class="bi bi-cash-coin"></i><span>{{ 'Quầy thu phí' if current_user.role == 'TREASURER' else 'Tra cứu nợ & Phiếu thu' }}</span>
       </a>
       <a href="{{ url_for('fees.campaigns') }}" class="bm-nav-link {{ 'active' if ep == 'fees.campaigns' else '' }}">
         <i class="bi bi-heart"></i><span>Đóng góp tự nguyện</span>

@@ -5,7 +5,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
   <div>
     <h1 class="bm-page-title">Quản lý Tài khoản & Phân quyền (SCR-03)</h1>
-    <div class="bm-page-subtitle">{{ users|length }} tài khoản Ban quản trị · Không cho phép tự đăng ký</div>
+    <div class="bm-page-subtitle">{{ users|length }} tài khoản nội bộ · Phân tách bất kiêm nhiệm 4 vai trò</div>
   </div>
   <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#createUserModal">
     <i class="bi bi-plus-lg"></i> Cấp tài khoản mới
@@ -32,9 +32,10 @@
           <td>{{ u.full_name }}</td>
           <td>
             <form method="post" class="d-inline-flex align-items-center gap-1">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="action" value="change_role">
               <input type="hidden" name="user_id" value="{{ u.id }}">
-              <select name="new_role" class="form-select form-select-sm" style="width: 170px;" onchange="this.form.submit()">
+              <select name="new_role" class="form-select form-select-sm" style="width: 220px;" onchange="this.form.submit()">
                 {% for code, label in role_labels.items() %}
                   <option value="{{ code }}" {{ 'selected' if u.role == code else '' }}>{{ label }}</option>
                 {% endfor %}
@@ -55,17 +56,20 @@
             <div class="d-inline-flex gap-1">
               {% if u.is_locked %}
               <form method="post" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="unlock">
                 <input type="hidden" name="user_id" value="{{ u.id }}">
                 <button class="bm-pill-btn bm-pill-mint py-1 px-2">Mở khóa sớm</button>
               </form>
               {% endif %}
               <form method="post" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="reset_password">
                 <input type="hidden" name="user_id" value="{{ u.id }}">
                 <button class="bm-pill-btn bm-pill-purple py-1 px-2" onclick="return confirm('Đặt lại mật khẩu tạm BlueMoon@2026?')">Đặt lại MK</button>
               </form>
               <form method="post" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="toggle_active">
                 <input type="hidden" name="user_id" value="{{ u.id }}">
                 <button class="bm-pill-btn bm-pill-amber py-1 px-2">{{ 'Khóa TK' if u.is_active else 'Mở lại' }}</button>
@@ -82,9 +86,10 @@
 <div class="modal fade" id="createUserModal" tabindex="-1">
   <div class="modal-dialog">
     <form method="post" class="modal-content">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create">
       <div class="modal-header">
-        <h5 class="modal-title fw-bold">Cấp tài khoản cán bộ BQT</h5>
+        <h5 class="modal-title fw-bold">Cấp tài khoản mới</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
