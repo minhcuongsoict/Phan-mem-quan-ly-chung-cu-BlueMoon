@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Kỳ thu tháng & Thông báo phí — BlueMoon{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+  <div>
+    <h1 class="bm-page-title">Phát hành Kỳ thu tháng & Thông báo phí (SCR-07)</h1>
+    <div class="bm-page-subtitle">Tự động tính diện tích m² × đơn giá hiệu lực và chụp cứng (snapshot) công nợ kỳ đó</div>
+  </div>
+  <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addPeriodModal">
+    <i class="bi bi-plus-lg"></i> Phát hành kỳ thu mới
+  </button>
+</div>
+
+<div class="bm-table-wrap">
+  <div class="table-responsive">
+    <table class="table bm-table">
+      <thead>
+        <tr>
+          <th>Kỳ thu</th>
+          <th>Hạn nộp</th>
+          <th>Số hộ / Khoản thu</th>
+          <th class="text-end">Tổng phải thu</th>
+          <th class="text-end">Đã thu</th>
+          <th class="text-end">Còn nợ</th>
+          <th class="text-end">Biểu mẫu & Báo cáo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in period_stats %}
+        <tr>
+          <td class="fw-bold">{{ row.period.period_month|period_vn }}</td>
+          <td>{{ row.period.due_date|date_vn }}</td>
+          <td>{{ row.apt_count }} hộ ({{ row.invoice_count }} khoản)</td>
+          <td class="text-end fw-semibold">{{ row.total_due|vnd }}</td>
+          <td class="text-end text-success fw-semibold">{{ row.total_paid|vnd }}</td>
+          <td class="text-end text-danger fw-semibold">{{ row.remaining|vnd }}</td>
+          <td class="text-end">
+            <a href="{{ url_for('fees.fee_notices', period_id=row.period.id) }}" class="bm-pill-btn bm-pill-mint py-1 px-2 me-1">
+              <i class="bi bi-printer"></i> Thông báo phí (Mẫu 01)
+            </a>
+            <a href="{{ url_for('reports.index', period=row.period.period_month) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
+              <i class="bi bi-bar-chart"></i> Báo cáo
+            </a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-4">Chưa có kỳ thu nào.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal fade" id="addPeriodModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form method="post" class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold">Tính phí hằng tháng tự động (UC-10)</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-medium">Tháng/Năm phát hành (YYYY-MM)</label>
+          <input type="month" name="period_month" class="form-control" required>
+        </div>
+        <div class="mb-0">
+          <label class="form-label fw-medium">Hạn nộp phí (mặc định ngày cuối tháng)</label>
+          <input type="date" name="due_date" class="form-control" required>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="submit" class="btn btn-bm-primary">Tính phí & Đóng băng công nợ</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,124 @@
+"""Khởi tạo ứng dụng Flask BlueMoon v1.0."""
+
+from datetime import date
+from flask import Flask, jsonify, render_template, session
+from sqlalchemy import text
+from app.config import Config
+from app.decorators import get_current_user, login_required
+from app.models import (
+    APT_OCCUPIED,
+    Apartment,
+    BillingPeriod,
+    Campaign,
+    INV_PAID,
+    INV_PARTIAL,
+    INV_UNPAID,
+    Invoice,
+    Payment,
+    Resident,
+    RES_PERMANENT,
+    RES_TEMP_ABSENCE,
+    RES_TEMP_RESIDENCE,
+    STATUS_ACTIVE,
+    TempResidence,
+    db,
+)
+from app.utils import (
+    amount_to_words_vn,
+    format_date_vn,
+    format_datetime_vn,
+    format_period_vn,
+    format_vnd,
+    status_label,
+)
+
+
+def create_app() -> Flask:
+    app = Flask(__name__)
+    app.config.from_object(Config)
+    db.init_app(app)
+
+    # Đăng ký Jinja2 filters
+    app.jinja_env.filters["vnd"] = format_vnd
+    app.jinja_env.filters["date_vn"] = format_date_vn
+    app.jinja_env.filters["datetime_vn"] = format_datetime_vn
+    app.jinja_env.filters["period_vn"] = format_period_vn
+    app.jinja_env.filters["status_label"] = status_label
+    app.jinja_env.filters["money_words"] = amount_to_words_vn
+
+    # Context processor dùng chung cho toàn bộ template
+    @app.context_processor
+    def inject_globals():
+        return {
+            "current_user": get_current_user(),
+            "today_vn": format_date_vn(date.today()),
+        }
+
+    # Đăng ký 5 Blueprint phân hệ
+    from app.modules.auth import auth_bp
+    from app.modules.residents import residents_bp
+    from app.modules.fees import fees_bp
+    from app.modules.payments import payments_bp
+    from app.modules.reports import reports_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(residents_bp)
+    app.register_blueprint(fees_bp)
+    app.register_blueprint(payments_bp)
+    app.register_blueprint(reports_bp)
+
+    @app.route("/")
+    @login_required
+    def dashboard():
+        total_apts = Apartment.query.count()
+        occupied_apts = Apartment.query.filter_by(status=APT_OCCUPIED).count()
+        active_residents = Resident.query.filter(
+            Resident.status.in_([RES_PERMANENT, RES_TEMP_RESIDENCE, RES_TEMP_ABSENCE])
+        ).count()
+        unpaid_invoices = Invoice.query.filter(Invoice.status.in_([INV_UNPAID, INV_PARTIAL])).all()
+        total_debt = sum(i.remaining_amount for i in unpaid_invoices)
+        debt_apts_count = len({i.apartment_id for i in unpaid_invoices})
+
+        latest_period = BillingPeriod.query.order_by(BillingPeriod.period_month.desc()).first()
+        period_due = 0
+        period_paid = 0
+        if latest_period:
+            p_invs = Invoice.query.filter_by(billing_period_id=latest_period.id).all()
+            period_due = sum(i.amount_due for i in p_invs)
+            period_paid = sum(i.amount_paid for i in p_invs)
+
+        expiring_temps = [
+            tr for tr in TempResidence.query.filter_by(status=STATUS_ACTIVE).all() if tr.is_expiring_soon
+        ]
+        recent_payments = Payment.query.order_by(Payment.paid_at.desc()).limit(6).all()
+        active_campaigns = Campaign.query.filter_by(status=STATUS_ACTIVE).all()
+
+        return render_template(
+            "dashboard.html",
+            total_apts=total_apts,
+            occupied_apts=occupied_apts,
+            active_residents=active_residents,
+            total_debt=total_debt,
+            debt_apts_count=debt_apts_count,
+            latest_period=latest_period,
+            period_due=period_due,
+            period_paid=period_paid,
+            expiring_temps=expiring_temps,
+            recent_payments=recent_payments,
+            active_campaigns=active_campaigns,
+        )
+
+    @app.route("/health")
+    def health():
+        fk = db.session.execute(text("PRAGMA foreign_keys")).scalar()
+        return jsonify({"status": "ok", "foreign_keys": fk})
+
+    @app.errorhandler(403)
+    def forbidden(_err):
+        return render_template("errors/403.html"), 403
+
+    @app.errorhandler(404)
+    def not_found(_err):
+        return render_template("errors/404.html"), 404
+
+    return app

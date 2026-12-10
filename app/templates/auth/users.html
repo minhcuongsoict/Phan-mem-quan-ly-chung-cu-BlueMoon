@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Quản lý Tài khoản & RBAC — BlueMoon{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+  <div>
+    <h1 class="bm-page-title">Quản lý Tài khoản & Phân quyền (SCR-03)</h1>
+    <div class="bm-page-subtitle">{{ users|length }} tài khoản Ban quản trị · Không cho phép tự đăng ký</div>
+  </div>
+  <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#createUserModal">
+    <i class="bi bi-plus-lg"></i> Cấp tài khoản mới
+  </button>
+</div>
+
+<div class="bm-table-wrap">
+  <div class="table-responsive">
+    <table class="table bm-table">
+      <thead>
+        <tr>
+          <th>Tên đăng nhập</th>
+          <th>Họ và tên</th>
+          <th>Vai trò RBAC</th>
+          <th>SĐT / Email</th>
+          <th>Trạng thái</th>
+          <th class="text-end">Thao tác</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td class="fw-semibold">{{ u.username }}</td>
+          <td>{{ u.full_name }}</td>
+          <td>
+            <form method="post" class="d-inline-flex align-items-center gap-1">
+              <input type="hidden" name="action" value="change_role">
+              <input type="hidden" name="user_id" value="{{ u.id }}">
+              <select name="new_role" class="form-select form-select-sm" style="width: 170px;" onchange="this.form.submit()">
+                {% for code, label in role_labels.items() %}
+                  <option value="{{ code }}" {{ 'selected' if u.role == code else '' }}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </form>
+          </td>
+          <td class="text-muted">{{ u.phone or '—' }} · {{ u.email or '—' }}</td>
+          <td>
+            {% if u.is_locked %}
+              <span class="bm-badge bm-badge-red">Khóa tạm 15p</span>
+            {% elif u.is_active %}
+              <span class="bm-badge bm-badge-green">Đang hoạt động</span>
+            {% else %}
+              <span class="bm-badge bm-badge-gray">Đã khóa</span>
+            {% endif %}
+          </td>
+          <td class="text-end">
+            <div class="d-inline-flex gap-1">
+              {% if u.is_locked %}
+              <form method="post" class="d-inline">
+                <input type="hidden" name="action" value="unlock">
+                <input type="hidden" name="user_id" value="{{ u.id }}">
+                <button class="bm-pill-btn bm-pill-mint py-1 px-2">Mở khóa sớm</button>
+              </form>
+              {% endif %}
+              <form method="post" class="d-inline">
+                <input type="hidden" name="action" value="reset_password">
+                <input type="hidden" name="user_id" value="{{ u.id }}">
+                <button class="bm-pill-btn bm-pill-purple py-1 px-2" onclick="return confirm('Đặt lại mật khẩu tạm BlueMoon@2026?')">Đặt lại MK</button>
+              </form>
+              <form method="post" class="d-inline">
+                <input type="hidden" name="action" value="toggle_active">
+                <input type="hidden" name="user_id" value="{{ u.id }}">
+                <button class="bm-pill-btn bm-pill-amber py-1 px-2">{{ 'Khóa TK' if u.is_active else 'Mở lại' }}</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal fade" id="createUserModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form method="post" class="modal-content">
+      <input type="hidden" name="action" value="create">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold">Cấp tài khoản cán bộ BQT</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-medium">Tên đăng nhập (4–30 ký tự a-z, 0-9, _)</label>
+          <input type="text" name="username" class="form-control" minlength="4" maxlength="30" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Họ và tên</label>
+          <input type="text" name="full_name" class="form-control" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Vai trò RBAC</label>
+          <select name="role" class="form-select">
+            {% for code, label in role_labels.items() %}
+              <option value="{{ code }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label class="form-label fw-medium">SĐT (10 số)</label>
+            <input type="text" name="phone" maxlength="10" class="form-control" placeholder="0912345678">
+          </div>
+          <div class="col-6">
+            <label class="form-label fw-medium">Email</label>
+            <input type="email" name="email" class="form-control">
+          </div>
+        </div>
+        <div class="mb-0">
+          <label class="form-label fw-medium">Mật khẩu tạm (≥ 8 ký tự, chữ & số)</label>
+          <input type="text" name="temp_password" class="form-control" value="BlueMoon@2026" minlength="8" required>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="submit" class="btn btn-bm-primary">Tạo tài khoản</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

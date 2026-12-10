@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Điều chỉnh & Nhật ký Audit Log — BlueMoon{% endblock %}
+
+{% block content %}
+<div class="mb-3">
+  <h1 class="bm-page-title">Điều chỉnh giao dịch & Nhật ký Audit Log (SCR-10)</h1>
+  <div class="bm-page-subtitle">Bút toán điều chỉnh bắt buộc lý do ≥ 10 ký tự · Nhật ký hệ thống append-only bất biến (chặn sửa/xóa bằng SQLite Trigger)</div>
+</div>
+
+<ul class="nav nav-pills mb-4" role="tablist">
+  <li class="nav-item">
+    <button class="nav-link {{ 'active' if active_tab == 'adjust' else '' }}" data-bs-toggle="pill" data-bs-target="#tabAdjust" type="button">
+      <i class="bi bi-sliders me-1"></i> Tab 1: Điều chỉnh thu nhầm (US-20)
+    </button>
+  </li>
+  <li class="nav-item">
+    <button class="nav-link {{ 'active' if active_tab == 'audit' else '' }}" data-bs-toggle="pill" data-bs-target="#tabAudit" type="button">
+      <i class="bi bi-journal-check me-1"></i> Tab 2: Nhật ký Audit Log (US-05)
+    </button>
+  </li>
+</ul>
+
+<div class="tab-content">
+  <!-- TAB 1: ĐIỀU CHỈNH THU NHẦM -->
+  <div class="tab-pane fade {{ 'show active' if active_tab == 'adjust' else '' }}" id="tabAdjust">
+    <div class="bm-card">
+      <h5 class="fw-bold mb-3">Danh sách phiếu thu — Chọn giao dịch cần điều chỉnh</h5>
+      <div class="table-responsive">
+        <table class="table bm-table">
+          <thead>
+            <tr>
+              <th>Số phiếu</th>
+              <th>Căn hộ / Người nộp</th>
+              <th>Ngày thu</th>
+              <th>Người thu</th>
+              <th class="text-end">Số tiền hiệu lực</th>
+              <th>Trạng thái</th>
+              <th class="text-end">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in payments %}
+            <tr>
+              <td class="fw-semibold">{{ p.receipt_no }}</td>
+              <td>{{ p.apartment.code }} · {{ p.payer_name or p.apartment.current_owner_name }}</td>
+              <td>{{ p.paid_at|datetime_vn }}</td>
+              <td>{{ p.collector.full_name }}</td>
+              <td class="text-end fw-bold">{{ p.total_amount|vnd }}</td>
+              <td>
+                {% if p.is_adjusted %}
+                  <span class="bm-badge bm-badge-amber">ĐÃ ĐIỀU CHỈNH</span>
+                {% else %}
+                  <span class="bm-badge bm-badge-green">Bản gốc</span>
+                {% endif %}
+              </td>
+              <td class="text-end">
+                <button class="bm-pill-btn bm-pill-amber py-1 px-2" data-bs-toggle="modal" data-bs-target="#adjModal{{ p.id }}">
+                  Tạo bút toán điều chỉnh
+                </button>
+
+                <div class="modal fade text-start" id="adjModal{{ p.id }}" tabindex="-1">
+                  <div class="modal-dialog">
+                    <form method="post" class="modal-content">
+                      <input type="hidden" name="payment_id" value="{{ p.id }}">
+                      <div class="modal-header">
+                        <h5 class="modal-title fw-bold">Điều chỉnh phiếu {{ p.receipt_no }} ({{ p.apartment.code }})</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                      </div>
+                      <div class="modal-body">
+                        <div class="mb-3">
+                          <label class="form-label fw-medium">Số tiền trước điều chỉnh</label>
+                          <input type="text" class="form-control bg-light" value="{{ p.total_amount|vnd }}" disabled>
+                        </div>
+                        <div class="mb-3">
+                          <label class="form-label fw-medium">Số tiền đúng sau điều chỉnh (VNĐ ≥ 0)</label>
+                          <input type="number" name="new_amount" class="form-control" min="0" value="{{ p.total_amount }}" required>
+                        </div>
+                        <div class="mb-0">
+                          <label class="form-label fw-medium">Lý do điều chỉnh (bắt buộc ≥ 10 ký tự)</label>
+                          <textarea name="reason" class="form-control" minlength="10" rows="2" placeholder="VD: Nhập nhầm mệnh giá tiền mặt khi đối soát quỹ cuối ngày" required></textarea>
+                        </div>
+                      </div>
+                      <div class="modal-footer">
+                        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" class="btn btn-bm-primary">Lưu bút toán & Ghi Audit Log</button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: TRA CỨU & LỌC AUDIT LOG BẤT BIẾN -->
+  <div class="tab-pane fade {{ 'show active' if active_tab == 'audit' else '' }}" id="tabAudit">
+    <form method="get" class="bm-filter-bar">
+      <input type="hidden" name="tab" value="audit">
+      <input type="date" name="from_date" value="{{ request.args.get('from_date', '') }}" class="form-control" style="width: 150px;" title="Từ ngày">
+      <input type="date" name="to_date" value="{{ request.args.get('to_date', '') }}" class="form-control" style="width: 150px;" title="Đến ngày">
+      <select name="actor_id" class="form-select" style="width: 180px;">
+        <option value="">Tất cả người thực hiện</option>
+        {% for u in users %}
+          <option value="{{ u.id }}" {{ 'selected' if request.args.get('actor_id', type=int) == u.id else '' }}>{{ u.full_name }}</option>
+        {% endfor %}
+      </select>
+      <select name="action_filter" class="form-select" style="width: 195px;">
+        <option value="">Tất cả loại thao tác</option>
+        {% for act in distinct_actions %}
+          <option value="{{ act }}" {{ 'selected' if request.args.get('action_filter') == act else '' }}>{{ act }}</option>
+        {% endfor %}
+      </select>
+      <input type="text" name="kw" value="{{ request.args.get('kw', '') }}" class="form-control" style="width: 200px;" placeholder="Căn hộ / Mã phiếu / Lý do...">
+      <button type="submit" class="btn btn-bm-primary"><i class="bi bi-funnel"></i> Lọc nhật ký</button>
+      <a href="{{ url_for('payments.export_audit_logs_excel', from_date=request.args.get('from_date',''), to_date=request.args.get('to_date',''), actor_id=request.args.get('actor_id',''), action_filter=request.args.get('action_filter',''), kw=request.args.get('kw','')) }}"
+         class="bm-pill-btn bm-pill-mint ms-auto">
+        <i class="bi bi-file-earmark-excel"></i> Xuất Excel kết quả lọc
+      </a>
+    </form>
+
+    <div class="bm-card">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0">Nhật ký hệ thống ({{ logs|length }} dòng — Không thể sửa / xóa)</h5>
+      </div>
+      <div class="table-responsive">
+        <table class="table bm-table">
+          <thead>
+            <tr>
+              <th>Thời gian</th>
+              <th>Người thực hiện</th>
+              <th>Loại thao tác</th>
+              <th>Đối tượng</th>
+              <th>Giá trị cũ → Mới</th>
+              <th>Lý do</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in logs %}
+            <tr>
+              <td class="text-muted">{{ log.created_at|datetime_vn }}</td>
+              <td class="fw-medium">{{ log.actor.full_name if log.actor else 'Hệ thống' }}</td>
+              <td><span class="bm-badge bm-badge-blue">{{ log.action }}</span></td>
+              <td>{{ log.target_table }}{% if log.target_id %} #{{ log.target_id }}{% endif %}</td>
+              <td>{{ log.old_value or '—' }} → <strong>{{ log.new_value or '—' }}</strong></td>
+              <td class="text-muted">{{ log.reason or '—' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-center text-muted py-4">Không có bản ghi nhật ký phù hợp bộ lọc.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

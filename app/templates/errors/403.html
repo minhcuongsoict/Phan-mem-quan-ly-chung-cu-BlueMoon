@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Không có quyền truy cập — BlueMoon{% endblock %}
+{% block content %}
+<div class="bm-card text-center py-5 mx-auto" style="max-width: 480px;">
+  <div class="fs-1 text-danger mb-2"><i class="bi bi-shield-exclamation"></i></div>
+  <h2 class="h4 fw-bold">403 — Không có quyền truy cập</h2>
+  <p class="text-muted">Vai trò của bạn không được phép truy cập chức năng này. Hành động đã được ghi vào Nhật ký hệ thống.</p>
+  <a href="{{ url_for('dashboard') }}" class="btn btn-bm-primary">Về trang Tổng quan</a>
+</div>
+{% endblock %}

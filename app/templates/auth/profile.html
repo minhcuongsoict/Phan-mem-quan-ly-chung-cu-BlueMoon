@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Hồ sơ cá nhân — BlueMoon{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <h1 class="bm-page-title">Hồ sơ cá nhân & Đổi mật khẩu</h1>
+  <div class="bm-page-subtitle">Cập nhật thông tin liên hệ và bảo mật tài khoản cá nhân</div>
+</div>
+
+<div class="row g-4">
+  <div class="col-12 col-lg-6">
+    <div class="bm-card">
+      <h5 class="fw-bold mb-3">Thông tin tài khoản</h5>
+      <form method="post">
+        <input type="hidden" name="action" value="update_info">
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label class="form-label fw-medium">Tên đăng nhập (Chỉ đọc)</label>
+            <input type="text" class="form-control bg-light" value="{{ user.username }}" readonly>
+          </div>
+          <div class="col-6">
+            <label class="form-label fw-medium">Vai trò (Chỉ đọc)</label>
+            <input type="text" class="form-control bg-light" value="{{ user.role_label }}" readonly>
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Họ và tên</label>
+          <input type="text" name="full_name" class="form-control" value="{{ user.full_name }}" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Số điện thoại (10 chữ số bắt đầu bằng 0)</label>
+          <input type="text" name="phone" class="form-control" pattern="0[0-9]{9}" maxlength="10" value="{{ user.phone }}" placeholder="0912345678">
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Email</label>
+          <input type="email" name="email" class="form-control" value="{{ user.email }}">
+        </div>
+        <button type="submit" class="btn btn-bm-primary"><i class="bi bi-check2"></i> Lưu thông tin</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-6">
+    <div class="bm-card">
+      <h5 class="fw-bold mb-3">Đổi mật khẩu</h5>
+      <form method="post">
+        <input type="hidden" name="action" value="change_password">
+        <div class="mb-3">
+          <label class="form-label fw-medium">Mật khẩu hiện tại</label>
+          <input type="password" name="old_password" class="form-control" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Mật khẩu mới (≥ 8 ký tự, gồm cả chữ và số)</label>
+          <input type="password" name="new_password" class="form-control" minlength="8" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Xác nhận mật khẩu mới</label>
+          <input type="password" name="confirm_password" class="form-control" minlength="8" required>
+        </div>
+        <button type="submit" class="btn btn-bm-primary"><i class="bi bi-key"></i> Cập nhật mật khẩu</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
