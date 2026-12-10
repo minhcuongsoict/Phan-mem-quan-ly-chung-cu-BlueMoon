@@ -8,6 +8,7 @@
     <h1 class="bm-page-title mt-1">Căn hộ {{ apt.code }} — {{ apt.unit_type|status_label }} (SCR-05)</h1>
     <div class="bm-page-subtitle">Tầng {{ apt.floor }} · {{ apt.area_m2 }} m² · Chủ hộ hiện tại: <strong>{{ apt.current_owner_name or 'Chưa có' }}</strong> ({{ apt.phone or '—' }})</div>
   </div>
+  {% if can_manage %}
   <div class="d-flex gap-2">
     <button class="bm-pill-btn bm-pill-purple" data-bs-toggle="modal" data-bs-target="#transferModal">
       <i class="bi bi-arrow-left-right"></i> Chuyển nhượng căn hộ
@@ -16,6 +17,9 @@
       <i class="bi bi-person-plus"></i> Thêm nhân khẩu / Mới sinh
     </button>
   </div>
+  {% else %}
+  <span class="bm-badge bm-badge-blue">Chế độ giám sát (Chỉ đọc)</span>
+  {% endif %}
 </div>
 
 {% if apt.total_debt > 0 %}
@@ -25,7 +29,6 @@
 </div>
 {% endif %}
 
-<!-- 1. Danh sách nhân khẩu -->
 <div class="bm-card mb-4">
   <h5 class="fw-bold mb-3">1. Thành viên hộ gia đình ({{ residents|length }})</h5>
   <div class="table-responsive">
@@ -39,7 +42,7 @@
           <th>Quan hệ</th>
           <th>Nghề nghiệp</th>
           <th>Trạng thái</th>
-          <th class="text-end">Thao tác</th>
+          {% if can_manage %}<th class="text-end">Thao tác</th>{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -59,6 +62,7 @@
               {{ r.status|status_label }}
             </span>
           </td>
+          {% if can_manage %}
           <td class="text-end">
             <button class="bm-pill-btn bm-pill-blue py-1 px-2" data-bs-toggle="modal" data-bs-target="#editResModal{{ r.id }}">Sửa</button>
             {% if r.status not in ('MOVED_OUT', 'DECEASED') %}
@@ -67,10 +71,10 @@
             </button>
             {% endif %}
 
-            <!-- Modal Sửa nhân khẩu -->
             <div class="modal fade text-start" id="editResModal{{ r.id }}" tabindex="-1">
               <div class="modal-dialog">
                 <form method="post" class="modal-content">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="action" value="edit_resident">
                   <input type="hidden" name="resident_id" value="{{ r.id }}">
                   <div class="modal-header">
@@ -118,11 +122,11 @@
               </div>
             </div>
 
-            <!-- Modal Biến động nhân khẩu -->
             {% if r.status not in ('MOVED_OUT', 'DECEASED') %}
             <div class="modal fade text-start" id="changeModal{{ r.id }}" tabindex="-1">
               <div class="modal-dialog">
                 <form method="post" class="modal-content">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="action" value="residence_change">
                   <input type="hidden" name="resident_id" value="{{ r.id }}">
                   <div class="modal-header">
@@ -169,6 +173,7 @@
             </div>
             {% endif %}
           </td>
+          {% endif %}
         </tr>
         {% else %}
         <tr><td colspan="8" class="text-center text-muted py-4">Chưa có nhân khẩu nào.</td></tr>
@@ -179,7 +184,6 @@
 </div>
 
 <div class="row g-4">
-  <!-- 2. Lịch sử biến động nhân khẩu -->
   <div class="col-lg-6">
     <div class="bm-card h-100">
       <h5 class="fw-bold mb-3">2. Lịch sử biến động nhân khẩu</h5>
@@ -210,7 +214,6 @@
     </div>
   </div>
 
-  <!-- 3. Lịch sử chuyển nhượng chủ sở hữu -->
   <div class="col-lg-6" id="transfer">
     <div class="bm-card h-100">
       <h5 class="fw-bold mb-3">3. Lịch sử chủ sở hữu căn hộ</h5>
@@ -242,10 +245,11 @@
   </div>
 </div>
 
-<!-- Modal Chuyển nhượng -->
+{% if can_manage %}
 <div class="modal fade" id="transferModal" tabindex="-1">
   <div class="modal-dialog">
     <form method="post" class="modal-content">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="transfer">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Chuyển nhượng căn hộ {{ apt.code }}</h5>
@@ -288,10 +292,10 @@
   </div>
 </div>
 
-<!-- Modal Thêm nhân khẩu / Mới sinh -->
 <div class="modal fade" id="addResidentModal" tabindex="-1">
   <div class="modal-dialog">
     <form method="post" class="modal-content">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="add_resident">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Thêm nhân khẩu vào căn {{ apt.code }}</h5>
@@ -365,4 +369,5 @@
     </form>
   </div>
 </div>
+{% endif %}
 {% endblock %}

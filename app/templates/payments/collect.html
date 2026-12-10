@@ -1,13 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Quầy Thu phí — BlueMoon{% endblock %}
+{% block title %}Quầy Thu phí & Tra cứu — BlueMoon{% endblock %}
 
 {% block content %}
 <div class="mb-3">
-  <h1 class="bm-page-title">Quầy Tra cứu, Thu phí & Gạch nợ ≤ 2s (SCR-08)</h1>
-  <div class="bm-page-subtitle">Tìm theo số căn hộ hoặc tên chủ hộ không dấu · Phân bổ FIFO từ kỳ cũ nhất · Tối đa 3 bước</div>
+  <h1 class="bm-page-title">
+    {{ 'Quầy Tra cứu, Thu phí & Gạch nợ ≤ 2s (SCR-08)' if can_collect else 'Tra cứu Công nợ & Đối soát Phiếu thu (SCR-08)' }}
+  </h1>
+  <div class="bm-page-subtitle">Tìm theo số căn hộ hoặc tên chủ hộ không dấu · Phân bổ FIFO từ kỳ cũ nhất</div>
 </div>
 
-<!-- Thanh tra cứu nhanh -->
 <form method="get" class="bm-filter-bar">
   <div style="flex: 1; max-width: 380px;">
     <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Gõ mã căn (12A05) hoặc tên không dấu (do quang khai)...">
@@ -19,7 +20,6 @@
 </form>
 
 <div class="row g-4">
-  <!-- Danh sách căn hộ khớp tìm kiếm -->
   <div class="col-12 col-lg-4">
     <div class="bm-card">
       <h6 class="fw-bold mb-3">Danh sách căn hộ ({{ matched_apts|length }})</h6>
@@ -54,7 +54,6 @@
     </div>
   </div>
 
-  <!-- Khung thu phí căn hộ được chọn -->
   <div class="col-12 col-lg-8">
     {% if selected_apt %}
       <div class="bm-card mb-4">
@@ -66,6 +65,14 @@
           <span class="bm-badge bm-badge-blue">{{ selected_apt.unit_type|status_label }}</span>
         </div>
 
+        {% if not can_collect %}
+        <div class="alert alert-info border small py-2 mb-3">
+          <i class="bi bi-shield-check me-1"></i>
+          <strong>Chế độ tra cứu & đối soát (Bất kiêm nhiệm):</strong> Chỉ vai trò <strong>Thủ quỹ (Thu ngân)</strong> trực tiếp thu tiền và lập phiếu thu tại quầy.
+        </div>
+        {% endif %}
+
+        {% if can_collect %}
         <ul class="nav nav-pills mb-3" role="tablist">
           <li class="nav-item">
             <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#tabMandatory" type="button">
@@ -78,9 +85,9 @@
             </button>
           </li>
         </ul>
+        {% endif %}
 
         <div class="tab-content">
-          <!-- Tab 1: Thu phí bắt buộc -->
           <div class="tab-pane fade show active" id="tabMandatory">
             {% if unpaid_invoices %}
               <div class="table-responsive mb-3">
@@ -108,7 +115,9 @@
                 </table>
               </div>
 
+              {% if can_collect %}
               <form method="post" class="border-top pt-3">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="apartment_id" value="{{ selected_apt.id }}">
                 <input type="hidden" name="pay_mode" value="mandatory">
                 <input type="hidden" name="invoice_versions" value="{{ version_token }}">
@@ -116,7 +125,7 @@
                 <div class="row g-3">
                   <div class="col-md-6">
                     <label class="form-label fw-medium">Số tiền thu (0 &lt; tiền ≤ {{ selected_apt.total_debt|vnd }})</label>
-                    <input type="number" name="amount" class="form-control" min="1000" max="{{ selected_apt.total_debt }}" value="{{ selected_apt.total_debt }}" required>
+                    <input type="text" name="amount" class="form-control" value="{{ selected_apt.total_debt }}" placeholder="VD: 500000 hoặc 500.000" required>
                   </div>
                   <div class="col-md-6">
                     <label class="form-label fw-medium">Họ tên người nộp tiền</label>
@@ -144,6 +153,7 @@
                   </button>
                 </div>
               </form>
+              {% endif %}
             {% else %}
               <div class="text-center py-4 text-success">
                 <i class="bi bi-check-circle fs-3 d-block mb-1"></i>
@@ -152,9 +162,10 @@
             {% endif %}
           </div>
 
-          <!-- Tab 2: Đóng góp tự nguyện -->
+          {% if can_collect %}
           <div class="tab-pane fade" id="tabVoluntary">
             <form method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="apartment_id" value="{{ selected_apt.id }}">
               <input type="hidden" name="pay_mode" value="voluntary">
 
@@ -166,7 +177,7 @@
                     <label class="form-check-label fw-semibold" for="camp{{ c.id }}">{{ c.name }}</label>
                   </div>
                   <div style="width: 190px;">
-                    <input type="number" name="camp_amount_{{ c.id }}" class="form-control form-control-sm" min="0" step="10000" placeholder="Số tiền tùy tâm (đ)">
+                    <input type="text" name="camp_amount_{{ c.id }}" class="form-control form-control-sm" placeholder="Số tiền tùy tâm (đ)">
                   </div>
                 </div>
                 {% else %}
@@ -198,16 +209,16 @@
               {% endif %}
             </form>
           </div>
+          {% endif %}
         </div>
       </div>
     {% else %}
       <div class="bm-card text-center py-5 text-muted mb-4">
         <i class="bi bi-arrow-left-circle fs-2 d-block mb-2"></i>
-        Vui lòng chọn một căn hộ ở danh sách bên trái để xem công nợ và thu phí.
+        Vui lòng chọn một căn hộ ở danh sách bên trái để xem công nợ.
       </div>
     {% endif %}
 
-    <!-- Danh sách phiếu thu gần đây -->
     <div class="bm-card">
       <h6 class="fw-bold mb-3">Phiếu thu đã lập gần đây</h6>
       <div class="table-responsive">
@@ -218,7 +229,7 @@
               <th>Căn hộ / Người nộp</th>
               <th class="text-end">Số tiền</th>
               <th>Trạng thái</th>
-              <th class="text-end">Cấp lại bản sao</th>
+              <th class="text-end">Phiếu thu</th>
             </tr>
           </thead>
           <tbody>

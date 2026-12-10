@@ -7,9 +7,13 @@
     <h1 class="bm-page-title">Danh mục Khoản thu & Lịch sử Đơn giá (SCR-06)</h1>
     <div class="bm-page-subtitle">Đơn giá mới chỉ được áp dụng từ kỳ chưa tạo · Khoản thu đã phát sinh giao dịch chỉ được Đóng</div>
   </div>
+  {% if can_edit_fees %}
   <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addFeeModal">
     <i class="bi bi-plus-lg"></i> Tạo khoản thu mới
   </button>
+  {% else %}
+  <span class="bm-badge bm-badge-blue">Chế độ giám sát (Chỉ đọc)</span>
+  {% endif %}
 </div>
 
 <div class="row row-cols-1 row-cols-lg-3 g-3">
@@ -44,16 +48,21 @@
       <div class="mt-auto d-flex flex-column gap-2">
         {% if ft.is_mandatory %}
         <div class="d-flex gap-2">
+          {% if can_edit_fees %}
           <button class="bm-pill-btn bm-pill-blue flex-fill" data-bs-toggle="modal" data-bs-target="#priceModal{{ ft.id }}">
             <i class="bi bi-pencil-square"></i> Đổi đơn giá
           </button>
+          {% endif %}
           <button class="bm-pill-btn bm-pill-purple flex-fill" data-bs-toggle="modal" data-bs-target="#histModal{{ ft.id }}">
             <i class="bi bi-clock-history"></i> Lịch sử giá
           </button>
         </div>
         {% endif %}
+
+        {% if can_edit_fees %}
         <div class="d-flex gap-2">
           <form method="post" class="flex-fill">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="close_type">
             <input type="hidden" name="fee_type_id" value="{{ ft.id }}">
             <button class="bm-pill-btn bm-pill-amber w-100">
@@ -62,6 +71,7 @@
           </form>
           {% if not ft.has_transactions %}
           <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="delete_type">
             <input type="hidden" name="fee_type_id" value="{{ ft.id }}">
             <button class="btn btn-outline-danger btn-sm h-100 px-3" onclick="return confirm('Xóa khoản thu chưa phát sinh giao dịch này?')" title="Xóa khoản chưa dùng">
@@ -70,15 +80,17 @@
           </form>
           {% endif %}
         </div>
+        {% endif %}
       </div>
     </div>
   </div>
 
   {% if ft.is_mandatory %}
-  <!-- Modal Đổi đơn giá -->
+  {% if can_edit_fees %}
   <div class="modal fade" id="priceModal{{ ft.id }}" tabindex="-1">
     <div class="modal-dialog">
       <form method="post" class="modal-content">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="update_price">
         <input type="hidden" name="fee_type_id" value="{{ ft.id }}">
         <div class="modal-header">
@@ -115,8 +127,8 @@
       </form>
     </div>
   </div>
+  {% endif %}
 
-  <!-- Modal Lịch sử đơn giá -->
   <div class="modal fade" id="histModal{{ ft.id }}" tabindex="-1">
     <div class="modal-dialog modal-lg">
       <div class="modal-content">
@@ -159,9 +171,11 @@
   {% endfor %}
 </div>
 
+{% if can_edit_fees %}
 <div class="modal fade" id="addFeeModal" tabindex="-1">
   <div class="modal-dialog">
     <form method="post" class="modal-content">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create_type">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Tạo khoản thu mới (US-13)</h5>
@@ -212,4 +226,5 @@
     </form>
   </div>
 </div>
+{% endif %}
 {% endblock %}

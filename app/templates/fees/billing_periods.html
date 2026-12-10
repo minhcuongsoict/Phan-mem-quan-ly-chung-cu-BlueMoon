@@ -7,9 +7,13 @@
     <h1 class="bm-page-title">Phát hành Kỳ thu tháng & Thông báo phí (SCR-07)</h1>
     <div class="bm-page-subtitle">Tự động tính diện tích m² × đơn giá hiệu lực và chụp cứng (snapshot) công nợ kỳ đó</div>
   </div>
+  {% if can_edit_fees %}
   <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addPeriodModal">
     <i class="bi bi-plus-lg"></i> Phát hành kỳ thu mới
   </button>
+  {% else %}
+  <span class="bm-badge bm-badge-blue">Chế độ giám sát (Chỉ đọc)</span>
+  {% endif %}
 </div>
 
 <div class="bm-table-wrap">
@@ -52,9 +56,11 @@
   </div>
 </div>
 
+{% if can_edit_fees %}
 <div class="modal fade" id="addPeriodModal" tabindex="-1">
   <div class="modal-dialog">
     <form method="post" class="modal-content">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Tính phí hằng tháng tự động (UC-10)</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -76,4 +82,5 @@
     </form>
   </div>
 </div>
+{% endif %}
 {% endblock %}

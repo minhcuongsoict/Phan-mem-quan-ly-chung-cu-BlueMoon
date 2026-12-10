@@ -1,8 +1,15 @@
-"""Phân hệ Quầy Thu phí <= 2s, FIFO, Phiếu thu Mẫu 02, Điều chỉnh & Audit Log (SCR-08, SCR-10)."""
+"""Phân hệ Quầy Thu phí <= 2s, FIFO, Phiếu thu Mẫu 02, Điều chỉnh & Audit Log (SCR-08, SCR-10).
+
+Theo Ma trận Bất kiêm nhiệm thực tế (Segregation of Duties):
+- Thủ quỹ (ROLE_TREASURER): DUY NHẤT được phép trực tiếp thu tiền & lập phiếu thu tại quầy (SCR-08).
+- Kế toán (ROLE_ACCOUNTANT): KHÔNG trực tiếp thu tiền (chỉ xem tra cứu công nợ/phiếu thu); DUY NHẤT lập bút toán điều chỉnh phiếu thu sai của Thủ quỹ; chỉ xem Audit Log tài chính.
+- Trưởng BQT (ROLE_ADMIN): KHÔNG trực tiếp thu tiền & KHÔNG tự điều chỉnh phiếu thu; hậu kiểm độc lập toàn bộ Audit Log hệ thống.
+"""
 
 from datetime import datetime
-from flask import flash, redirect, render_template, request, send_file, url_for
-from sqlalchemy import or_
+from flask import abort, flash, redirect, render_template, request, send_file, url_for
+from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from app.decorators import get_current_user, role_required
 from app.models import (
     Apartment,
@@ -25,26 +32,49 @@ from app.models import (
     db,
 )
 from app.modules.payments import payments_bp
-from app.utils import build_excel_bytes, log_audit, strip_accents
+from app.utils import build_excel_bytes, log_audit, parse_date, parse_int, strip_accents
+
+FINANCIAL_AUDIT_TABLES = (
+    "payments",
+    "payment_adjustments",
+    "fee_types",
+    "fee_prices",
+    "billing_periods",
+    "campaigns",
+    "reports",
+)
 
 
 def _next_receipt_no() -> str:
+    """Sinh mã phiếu thu tăng dần dựa trên MAX(receipt_no) thay vì COUNT() để tránh đụng số."""
     prefix = f"PT-{datetime.now().strftime('%Y%m')}-"
-    count = Payment.query.filter(Payment.receipt_no.like(f"{prefix}%")).count() + 1
-    return f"{prefix}{count:05d}"
+    max_no = (
+        db.session.query(func.max(Payment.receipt_no))
+        .filter(Payment.receipt_no.like(f"{prefix}%"))
+        .scalar()
+    )
+    if max_no and "-" in max_no:
+        try:
+            seq = int(max_no.rsplit("-", 1)[-1]) + 1
+        except ValueError:
+            seq = 1
+    else:
+        seq = 1
+    return f"{prefix}{seq:05d}"
 
 
 @payments_bp.route("/collect", methods=["GET", "POST"])
 @role_required(ROLE_ADMIN, ROLE_ACCOUNTANT, ROLE_TREASURER)
 def collect():
     user = get_current_user()
+    can_collect = user.role == ROLE_TREASURER
+
     q = request.args.get("q", "").strip()
-    apt_id = request.args.get("apt_id", type=int)
+    apt_id = parse_int(request.args.get("apt_id"))
 
     all_apts = Apartment.query.order_by(Apartment.floor.asc(), Apartment.code.asc()).all()
     short_query_warning = False
     if q:
-        # US-27 AC3: Từ khóa ngắn (< 2 ký tự) -> không tìm, nhắc nhập thêm
         if len(q) < 2:
             short_query_warning = True
             matched_apts = []
@@ -64,7 +94,18 @@ def collect():
     )
 
     if request.method == "POST":
-        post_apt_id = int(request.form.get("apartment_id", 0))
+        # Nguyên tắc Bất kiêm nhiệm: Chỉ duy nhất Thủ quỹ được bấm thu tiền trực tiếp
+        if not can_collect:
+            log_audit(
+                user.id,
+                "ACCESS_DENIED",
+                "payments",
+                reason="Bất kiêm nhiệm: Chỉ Thủ quỹ được trực tiếp thu tiền & lập phiếu thu tại quầy",
+            )
+            db.session.commit()
+            abort(403)
+
+        post_apt_id = parse_int(request.form.get("apartment_id"), 0)
         apt = db.get_or_404(Apartment, post_apt_id)
         pay_mode = request.form.get("pay_mode", "mandatory")
         payer_name = request.form.get("payer_name", "").strip() or apt.current_owner_name
@@ -73,102 +114,121 @@ def collect():
         note = request.form.get("note", "").strip()
 
         if method == METHOD_TRANSFER and not bank_ref:
-            flash("Thanh toán chuyển khoản bắt buộc phải nhập mã giao dịch ngân hàng (US-17 AC2).", "danger")
+            flash("Thanh toán chuyển khoản bắt buộc phải nhập mã giao dịch ngân hàng.", "danger")
             return redirect(url_for("payments.collect", apt_id=apt.id, q=q))
 
         if pay_mode == "mandatory":
-            amount = int(request.form.get("amount", 0) or 0)
+            amount = parse_int(request.form.get("amount"))
             submitted_versions = request.form.get("invoice_versions", "")
 
-            unpaid_invs = (
-                Invoice.query.join(BillingPeriod)
-                .filter(Invoice.apartment_id == apt.id, Invoice.status.in_([INV_UNPAID, INV_PARTIAL]))
-                .order_by(BillingPeriod.period_month.asc(), Invoice.id.asc())
-                .all()
-            )
-            total_debt = sum(i.remaining_amount for i in unpaid_invs)
-
-            if not unpaid_invs:
-                flash("Không còn khoản phải nộp cho căn hộ này.", "info")
+            if amount is None or amount <= 0:
+                flash("Số tiền thu không hợp lệ (vui lòng nhập số nguyên dương, VD: 500000 hoặc 500.000).", "danger")
                 return redirect(url_for("payments.collect", apt_id=apt.id))
 
-            if amount <= 0:
-                flash("Số tiền thu phải lớn hơn 0.", "danger")
-                return redirect(url_for("payments.collect", apt_id=apt.id))
-
-            if amount > total_debt:
-                flash(
-                    f"Từ chối nộp vượt: v1.0 không nhận nộp dư/trả trước. Tổng nợ hiện tại là {total_debt:,} đ.",
-                    "danger",
+            for _attempt in range(5):
+                unpaid_invs = (
+                    Invoice.query.join(BillingPeriod)
+                    .filter(Invoice.apartment_id == apt.id, Invoice.status.in_([INV_UNPAID, INV_PARTIAL]))
+                    .order_by(BillingPeriod.period_month.asc(), Invoice.id.asc())
+                    .all()
                 )
-                return redirect(url_for("payments.collect", apt_id=apt.id))
+                total_debt = sum(i.remaining_amount for i in unpaid_invs)
 
-            # Kiểm tra Optimistic Locking (NFR-007 / US-17 AC4)
-            current_versions = ",".join(f"{i.id}:{i.version}" for i in unpaid_invs)
-            if submitted_versions and submitted_versions != current_versions:
-                flash("Dữ liệu đã thay đổi ở máy trạm khác, vui lòng tải lại!", "danger")
-                return redirect(url_for("payments.collect", apt_id=apt.id))
-
-            pay = Payment(
-                receipt_no=_next_receipt_no(),
-                apartment_id=apt.id,
-                payer_name=payer_name,
-                total_amount=amount,
-                remaining_debt_snapshot=max(0, total_debt - amount),
-                method=method,
-                bank_ref=bank_ref,
-                collector_id=user.id,
-                note=note or "Thu phí bắt buộc (FIFO)",
-            )
-            db.session.add(pay)
-            db.session.flush()
-
-            remaining_to_allocate = amount
-            for inv in unpaid_invs:
-                if remaining_to_allocate <= 0:
-                    break
-                need = inv.remaining_amount
-                alloc = min(need, remaining_to_allocate)
-                updated_rows = (
-                    db.session.query(Invoice)
-                    .filter(Invoice.id == inv.id, Invoice.version == inv.version)
-                    .update({"version": inv.version + 1}, synchronize_session=False)
-                )
-                if updated_rows == 0:
-                    db.session.rollback()
-                    flash("Dữ liệu đã thay đổi, vui lòng tải lại!", "danger")
+                if not unpaid_invs:
+                    flash("Không còn khoản phải nộp cho căn hộ này.", "info")
                     return redirect(url_for("payments.collect", apt_id=apt.id))
 
-                db.session.refresh(inv)
-                inv.amount_paid += alloc
-                inv.refresh_status()
-                db.session.add(
-                    PaymentAllocation(payment_id=pay.id, invoice_id=inv.id, allocated_amount=alloc)
-                )
-                remaining_to_allocate -= alloc
+                if amount > total_debt:
+                    flash(
+                        f"Từ chối nộp vượt: v1.0 không nhận nộp dư/trả trước. Tổng nợ hiện tại là {total_debt:,} đ.",
+                        "danger",
+                    )
+                    return redirect(url_for("payments.collect", apt_id=apt.id))
 
-            log_audit(
-                user.id,
-                "COLLECT_MANDATORY_FEE",
-                "payments",
-                pay.id,
-                new_value=f"{pay.receipt_no}: {amount}đ ({apt.code})",
-            )
-            db.session.commit()
-            flash(f"Thu phí thành công! Đã lập phiếu thu {pay.receipt_no}.", "success")
-            return redirect(url_for("payments.receipt", payment_id=pay.id))
+                current_versions = ",".join(f"{i.id}:{i.version}" for i in unpaid_invs)
+                if submitted_versions and submitted_versions != current_versions:
+                    flash("Dữ liệu đã thay đổi ở máy trạm khác, vui lòng tải lại!", "danger")
+                    return redirect(url_for("payments.collect", apt_id=apt.id))
+
+                try:
+                    pay = Payment(
+                        receipt_no=_next_receipt_no(),
+                        apartment_id=apt.id,
+                        payer_name=payer_name,
+                        total_amount=amount,
+                        remaining_debt_snapshot=max(0, total_debt - amount),
+                        method=method,
+                        bank_ref=bank_ref,
+                        collector_id=user.id,
+                        note=note or "Thu phí bắt buộc (FIFO)",
+                    )
+                    db.session.add(pay)
+                    db.session.flush()
+
+                    remaining_to_allocate = amount
+                    version_conflict = False
+                    for inv in unpaid_invs:
+                        if remaining_to_allocate <= 0:
+                            break
+                        need = inv.remaining_amount
+                        alloc = min(need, remaining_to_allocate)
+                        updated_rows = (
+                            db.session.query(Invoice)
+                            .filter(Invoice.id == inv.id, Invoice.version == inv.version)
+                            .update({"version": inv.version + 1}, synchronize_session=False)
+                        )
+                        if updated_rows == 0:
+                            version_conflict = True
+                            break
+
+                        db.session.refresh(inv)
+                        inv.amount_paid += alloc
+                        inv.refresh_status()
+                        db.session.add(
+                            PaymentAllocation(payment_id=pay.id, invoice_id=inv.id, allocated_amount=alloc)
+                        )
+                        remaining_to_allocate -= alloc
+
+                    if version_conflict:
+                        db.session.rollback()
+                        flash("Dữ liệu đã thay đổi, vui lòng tải lại!", "danger")
+                        return redirect(url_for("payments.collect", apt_id=apt.id))
+
+                    log_audit(
+                        user.id,
+                        "COLLECT_MANDATORY_FEE",
+                        "payments",
+                        pay.id,
+                        new_value=f"{pay.receipt_no}: {amount}đ ({apt.code})",
+                    )
+                    db.session.commit()
+                    flash(f"Thu phí thành công! Đã lập phiếu thu {pay.receipt_no}.", "success")
+                    return redirect(url_for("payments.receipt", payment_id=pay.id))
+                except IntegrityError:
+                    db.session.rollback()
+                    continue
+
+            flash("Hệ thống đang bận cấp số phiếu thu đồng thời, vui lòng nhấn xác nhận lại.", "warning")
+            return redirect(url_for("payments.collect", apt_id=apt.id))
 
         elif pay_mode == "voluntary":
             camp_ids = request.form.getlist("campaign_id")
             alloc_pairs = []
             total_vol = 0
             for cid_str in camp_ids:
-                amt = int(request.form.get(f"camp_amount_{cid_str}", 0) or 0)
+                cid = parse_int(cid_str)
+                raw_val = request.form.get(f"camp_amount_{cid_str}", "").strip()
+                if not raw_val:
+                    continue
+                amt = parse_int(raw_val)
+                if cid is None or amt is None or amt < 0:
+                    flash("Số tiền đóng góp không đúng định dạng số nguyên.", "danger")
+                    return redirect(url_for("payments.collect", apt_id=apt.id))
                 if amt > 0:
-                    camp_obj = db.session.get(Campaign, int(cid_str))
+                    camp_obj = db.session.get(Campaign, cid)
                     if not camp_obj or not camp_obj.is_open_for_donation:
                         flash(
-                            f"Đợt vận động '{camp_obj.name if camp_obj else cid_str}' đã kết thúc hoặc đã đóng (US-14 AC4).",
+                            f"Đợt vận động '{camp_obj.name if camp_obj else cid_str}' đã kết thúc hoặc đã đóng.",
                             "danger",
                         )
                         return redirect(url_for("payments.collect", apt_id=apt.id))
@@ -179,33 +239,41 @@ def collect():
                 flash("Vui lòng chọn ít nhất 1 quỹ đang vận động và nhập số tiền > 0.", "danger")
                 return redirect(url_for("payments.collect", apt_id=apt.id))
 
-            pay = Payment(
-                receipt_no=_next_receipt_no(),
-                apartment_id=apt.id,
-                payer_name=payer_name,
-                total_amount=total_vol,
-                remaining_debt_snapshot=apt.total_debt,
-                method=method,
-                bank_ref=bank_ref,
-                collector_id=user.id,
-                note=note or "Đóng góp tự nguyện",
-            )
-            db.session.add(pay)
-            db.session.flush()
-            for cid, amt in alloc_pairs:
-                db.session.add(
-                    PaymentAllocation(payment_id=pay.id, campaign_id=cid, allocated_amount=amt)
-                )
-            log_audit(
-                user.id,
-                "COLLECT_VOLUNTARY",
-                "payments",
-                pay.id,
-                new_value=f"{pay.receipt_no}: {total_vol}đ ({apt.code})",
-            )
-            db.session.commit()
-            flash(f"Ghi nhận đóng góp tự nguyện thành công! Phiếu thu: {pay.receipt_no}.", "success")
-            return redirect(url_for("payments.receipt", payment_id=pay.id))
+            for _attempt in range(5):
+                try:
+                    pay = Payment(
+                        receipt_no=_next_receipt_no(),
+                        apartment_id=apt.id,
+                        payer_name=payer_name,
+                        total_amount=total_vol,
+                        remaining_debt_snapshot=apt.total_debt,
+                        method=method,
+                        bank_ref=bank_ref,
+                        collector_id=user.id,
+                        note=note or "Đóng góp tự nguyện",
+                    )
+                    db.session.add(pay)
+                    db.session.flush()
+                    for cid, amt in alloc_pairs:
+                        db.session.add(
+                            PaymentAllocation(payment_id=pay.id, campaign_id=cid, allocated_amount=amt)
+                        )
+                    log_audit(
+                        user.id,
+                        "COLLECT_VOLUNTARY",
+                        "payments",
+                        pay.id,
+                        new_value=f"{pay.receipt_no}: {total_vol}đ ({apt.code})",
+                    )
+                    db.session.commit()
+                    flash(f"Ghi nhận đóng góp tự nguyện thành công! Phiếu thu: {pay.receipt_no}.", "success")
+                    return redirect(url_for("payments.receipt", payment_id=pay.id))
+                except IntegrityError:
+                    db.session.rollback()
+                    continue
+
+            flash("Hệ thống đang bận cấp số phiếu thu đồng thời, vui lòng thử lại.", "warning")
+            return redirect(url_for("payments.collect", apt_id=apt.id))
 
     unpaid_invoices = []
     version_token = ""
@@ -231,6 +299,7 @@ def collect():
         version_token=version_token,
         active_campaigns=open_campaigns,
         recent_payments=recent_payments,
+        can_collect=can_collect,
     )
 
 
@@ -243,20 +312,25 @@ def receipt(payment_id: int):
     return render_template("payments/receipt.html", payment=pay, allocations=allocations, is_reprint=is_reprint)
 
 
-def _query_filtered_audit_logs():
-    from_str = request.args.get("from_date", "").strip()
-    to_str = request.args.get("to_date", "").strip()
-    actor_id = request.args.get("actor_id", type=int)
+def _query_filtered_audit_logs(user: User):
+    d_from = parse_date(request.args.get("from_date"))
+    d_to = parse_date(request.args.get("to_date"))
+    actor_id = parse_int(request.args.get("actor_id"))
     action_filter = request.args.get("action_filter", "").strip()
     kw = request.args.get("kw", "").strip()
 
     q = AuditLog.query
-    if from_str:
-        dt_from = datetime.strptime(from_str, "%Y-%m-%d")
-        q = q.filter(AuditLog.created_at >= dt_from)
-    if to_str:
-        dt_to = datetime.strptime(to_str + " 23:59:59", "%Y-%m-%d %H:%M:%S")
-        q = q.filter(AuditLog.created_at <= dt_to)
+    # Kế toán chỉ được xem Audit Log tài chính (ẩn log tài khoản, nhân khẩu, xuất CCCD)
+    if user.role == ROLE_ACCOUNTANT:
+        q = q.filter(
+            AuditLog.target_table.in_(FINANCIAL_AUDIT_TABLES),
+            AuditLog.action != "EXPORT_WARD_RESIDENTS",
+        )
+
+    if d_from:
+        q = q.filter(AuditLog.created_at >= datetime.combine(d_from, datetime.min.time()))
+    if d_to:
+        q = q.filter(AuditLog.created_at <= datetime.combine(d_to, datetime.max.time()))
     if actor_id:
         q = q.filter_by(actor_id=actor_id)
     if action_filter:
@@ -278,18 +352,31 @@ def _query_filtered_audit_logs():
 @role_required(ROLE_ADMIN, ROLE_ACCOUNTANT)
 def adjustments():
     user = get_current_user()
-    if request.method == "POST":
-        pay_id = int(request.form.get("payment_id", 0))
-        new_amount = int(request.form.get("new_amount", -1))
-        reason = request.form.get("reason", "").strip()
-        pay = db.get_or_404(Payment, pay_id)
+    can_adjust = user.role == ROLE_ACCOUNTANT
 
+    if request.method == "POST":
+        if not can_adjust:
+            log_audit(
+                user.id,
+                "ACCESS_DENIED",
+                "payment_adjustments",
+                reason="Bất kiêm nhiệm: Chỉ Kế toán BQT lập bút toán điều chỉnh; Trưởng BQT giám sát độc lập",
+            )
+            db.session.commit()
+            abort(403)
+
+        pay_id = parse_int(request.form.get("payment_id"), 0)
+        new_amount = parse_int(request.form.get("new_amount"))
+        reason = request.form.get("reason", "").strip()
+
+        if new_amount is None or new_amount < 0:
+            flash("Số tiền điều chỉnh không hợp lệ (phải là số nguyên không âm).", "danger")
+            return redirect(url_for("payments.adjustments"))
         if len(reason) < 10:
-            flash("Lý do điều chỉnh bắt buộc dài tối thiểu 10 ký tự (US-20 AC1, AC2).", "danger")
+            flash("Lý do điều chỉnh bắt buộc dài tối thiểu 10 ký tự.", "danger")
             return redirect(url_for("payments.adjustments"))
-        if new_amount < 0:
-            flash("Số tiền điều chỉnh không hợp lệ.", "danger")
-            return redirect(url_for("payments.adjustments"))
+
+        pay = db.get_or_404(Payment, pay_id)
 
         old_amount = pay.total_amount
         if new_amount == old_amount:
@@ -330,8 +417,27 @@ def adjustments():
                         inv.version += 1
                         inv.refresh_status()
                         to_add -= add_amt
-        elif len(camp_allocs) == 1:
-            camp_allocs[0].allocated_amount = new_amount
+        elif camp_allocs:
+            # Sửa lỗi lệch phân bổ khi phiếu thu đóng góp cho >= 2 quỹ cùng lúc:
+            # Phân bổ theo tỷ lệ gốc và dồn phần dư làm tròn vào dòng cuối để tổng khớp tuyệt đối 100% với new_amount
+            current_alloc_sum = sum(a.allocated_amount for a in camp_allocs)
+            if new_amount == 0:
+                for alloc in camp_allocs:
+                    alloc.allocated_amount = 0
+            elif current_alloc_sum > 0:
+                running = 0
+                for idx, alloc in enumerate(camp_allocs):
+                    if idx == len(camp_allocs) - 1:
+                        alloc.allocated_amount = max(0, new_amount - running)
+                    else:
+                        share = int(round(alloc.allocated_amount * new_amount / current_alloc_sum))
+                        share = min(share, max(0, new_amount - running))
+                        alloc.allocated_amount = share
+                        running += share
+            else:
+                camp_allocs[0].allocated_amount = new_amount
+                for alloc in camp_allocs[1:]:
+                    alloc.allocated_amount = 0
 
         db.session.add(
             PaymentAdjustment(
@@ -356,15 +462,23 @@ def adjustments():
             reason=reason,
         )
         db.session.commit()
-        flash(f"Đã tạo bút toán điều chỉnh cho phiếu {pay.receipt_no} và tính lại công nợ.", "success")
+        flash(f"Đã tạo bút toán điều chỉnh cho phiếu {pay.receipt_no} và tính lại phân bổ chính xác.", "success")
         return redirect(url_for("payments.adjustments"))
 
     payments = Payment.query.order_by(Payment.paid_at.desc()).all()
-    logs = _query_filtered_audit_logs().limit(200).all()
+    logs = _query_filtered_audit_logs(user).limit(200).all()
     users = User.query.order_by(User.full_name.asc()).all()
-    distinct_actions = [r[0] for r in db.session.query(AuditLog.action).distinct().order_by(AuditLog.action).all()]
 
-    active_tab = "audit" if any(request.args.get(k) for k in ("from_date", "to_date", "actor_id", "action_filter", "kw", "tab")) else "adjust"
+    act_query = db.session.query(AuditLog.action)
+    if user.role == ROLE_ACCOUNTANT:
+        act_query = act_query.filter(
+            AuditLog.target_table.in_(FINANCIAL_AUDIT_TABLES),
+            AuditLog.action != "EXPORT_WARD_RESIDENTS",
+        )
+    distinct_actions = [r[0] for r in act_query.distinct().order_by(AuditLog.action).all()]
+
+    default_tab = "audit" if user.role == ROLE_ADMIN else "adjust"
+    active_tab = "audit" if any(request.args.get(k) for k in ("from_date", "to_date", "actor_id", "action_filter", "kw", "tab")) else default_tab
 
     return render_template(
         "payments/adjustments.html",
@@ -373,13 +487,15 @@ def adjustments():
         users=users,
         distinct_actions=distinct_actions,
         active_tab=active_tab,
+        can_adjust=can_adjust,
     )
 
 
 @payments_bp.route("/audit-logs.xlsx")
 @role_required(ROLE_ADMIN, ROLE_ACCOUNTANT)
 def export_audit_logs_excel():
-    logs = _query_filtered_audit_logs().all()
+    user = get_current_user()
+    logs = _query_filtered_audit_logs(user).all()
     rows = []
     for idx, log in enumerate(logs, start=1):
         rows.append([

@@ -1,47 +1,37 @@
 # BlueMoon v1.0 — Hệ thống Web Quản lý Thu phí & Cư dân Chung cư
 
-Ứng dụng web nội bộ xây dựng **100% bằng Python (`Flask` + `SQLAlchemy` + `SQLite`)** phục vụ Ban quản trị (BQT) chung cư **BlueMoon** (quy mô 30 tầng: tầng 1 Kiot, tầng 2–5 Tầng đế, tầng 6–29 Căn hộ ở, tầng 30 Penthouse).
+Ứng dụng web nội bộ xây dựng **100% bằng Python (`Flask` + `SQLAlchemy` + `SQLite`)** phục vụ công tác vận hành của Ban quản trị (BQT) & bộ phận quản lý chung cư **BlueMoon** (quy mô 30 tầng: tầng 1 Kiot, tầng 2–5 Tầng đế, tầng 6–29 Căn hộ ở, tầng 30 Penthouse).
 
-Hệ thống đáp ứng trọn vẹn **19 Use Cases (`UC-01`..`UC-19`)**, **27 User Stories (`US-01`..`US-27`)**, **12 màn hình (`SCR-01`..`SCR-12`)**, **2 biểu mẫu in chuẩn (`Mẫu 01` Thông báo phí & `Mẫu 02` Phiếu thu)** và **Ma trận phân quyền RBAC 4 vai trò**.
+Hệ thống đáp ứng trọn vẹn **19 Use Cases (`UC-01`..`UC-19`)**, **27 User Stories (`US-01`..`US-27`)**, **12 màn hình (`SCR-01`..`SCR-12`)**, **2 biểu mẫu in chuẩn (`Mẫu 01` Thông báo phí & `Mẫu 02` Phiếu thu)** và áp dụng **Ma trận phân quyền 4 vai trò chuẩn Bất kiêm nhiệm thực tế (Segregation of Duties)**.
 
 ---
 
-## 1. Công nghệ sử dụng
+## 1. Công nghệ & Bảo mật
 
 | Thành phần | Công nghệ / Thư viện | Mục đích |
 | :--- | :--- | :--- |
-| **Backend** | Python 3.11+ · `Flask 3.x` · `Flask-SQLAlchemy` · `SQLAlchemy 2.x` | Xử lý nghiệp vụ 5 phân hệ (Blueprints), RBAC, Transaction & Optimistic Locking (`version`) |
-| **Cơ sở dữ liệu** | `SQLite` (`PRAGMA foreign_keys=ON`, `journal_mode=WAL`) + 4 `TRIGGER` | 15 bảng chuẩn hóa, Trigger bảo vệ Audit Log bất biến & chặn xóa cứng dữ liệu đã có giao dịch |
-| **Bảo mật** | `bcrypt` (cost = 12) · Session HTTP-Only (`30 phút`) | Băm mật khẩu có salt, tự động khóa tạm 15 phút khi nhập sai 5 lần liên tiếp |
-| **Giao diện (UI)** | `Jinja2` · `Bootstrap 5.3` · `Bootstrap Icons` · Font `Be Vietnam Pro` | Tông trắng tối giản, 100% tiếng Việt, phím tắt tìm nhanh `Ctrl+K` / `/`, nút `A+` bật cỡ chữ lớn `≥ 14pt` |
+| **Backend** | Python 3.11+ · `Flask 3.x` · `Flask-SQLAlchemy` · `Flask-Migrate` | Xử lý 5 phân hệ (Blueprints), RBAC bất kiêm nhiệm, Transaction, Optimistic Locking (`version`) & Migration |
+| **Bảo mật Web** | `Flask-WTF` (`CSRFProtect`) · `bcrypt` (cost = 12) · Session HTTP-Only | Chống tấn công CSRF trên mọi biểu mẫu POST, băm mật khẩu có salt, tự động khóa 15 phút khi nhập sai 5 lần |
+| **Cơ sở dữ liệu** | `SQLite` (`PRAGMA foreign_keys=ON`, `journal_mode=WAL`) + 4 `TRIGGER` | 15 bảng chuẩn hóa, Trigger bảo vệ Audit Log bất biến & chặn xóa cứng dữ liệu đã phát sinh giao dịch |
+| **Giao diện (UI)** | `Jinja2` · `Bootstrap 5.3` · `Bootstrap Icons` · Font `Be Vietnam Pro` | Nền trắng tối giản, 100% tiếng Việt, phím tắt tìm nhanh `Ctrl+K` / `/`, nút `A+` bật cỡ chữ lớn `≥ 14pt` |
 | **Excel & In ấn** | `openpyxl` (`.xlsx`) · CSS `@media print` (In giấy / Xuất PDF) | Import Excel có xem trước & xuất dòng lỗi; xuất báo cáo `.xlsx`; in Thông báo phí & Phiếu thu |
-| **Tra cứu tiếng Việt** | `unidecode` | Tìm nhanh theo mã căn hoặc tên chủ hộ không phân biệt dấu / chữ hoa – thường (`≤ 2 giây`) |
+| **Kiểm thử** | `pytest` (`tests/test_bluemoon.py`) | Kiểm thử tự động CSRF, Bất kiêm nhiệm 4 vai trò, bảo vệ CCCD, phân bổ FIFO, điều chỉnh nhiều quỹ & Trigger |
 
 ---
 
 ## 2. Hướng dẫn Cài đặt & Chạy ứng dụng
 
-### Yêu cầu môi trường
-- **Python 3.11 trở lên** (khuyến nghị Python 3.11 hoặc 3.12)
-- `git` (nếu clone từ kho mã nguồn)
-
-### Bước 1: Clone mã nguồn & tạo môi trường ảo
+### Bước 1: Mở thư mục dự án & tạo môi trường ảo
 
 **Trên Windows (PowerShell):**
 ```powershell
-git clone <url-repo-cua-ban>
-cd BlueMoon
-
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
-*(Nếu PowerShell báo chặn script, bạn có thể chạy `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` hoặc gọi thẳng `.\.venv\Scripts\python.exe` ở các bước dưới).*
+*(Nếu PowerShell chặn thực thi script, chạy `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` hoặc gọi trực tiếp `.\.venv\Scripts\python.exe` ở các lệnh dưới).*
 
 **Trên macOS / Linux:**
 ```bash
-git clone <url-repo-cua-ban>
-cd BlueMoon
-
 python3 -m venv .venv
 source .venv/bin/activate
 ```
@@ -51,7 +41,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Bước 3: Tạo file cấu hình môi trường (Tùy chọn)
+### Bước 3: Cấu hình biến môi trường (`.env`)
 ```powershell
 # Windows PowerShell
 Copy-Item .env.example .env
@@ -59,93 +49,96 @@ Copy-Item .env.example .env
 # macOS / Linux
 cp .env.example .env
 ```
-*(Mặc định nếu không sửa `.env`, ứng dụng tự động tạo và dùng CSDL SQLite tại `instance/bluemoon.db`).*
+> **Lưu ý bảo mật khi chạy mạng LAN:** Mặc định `FLASK_DEBUG=0`. Khi đổi `HOST=0.0.0.0` để nhiều máy trong văn phòng BQT cùng truy cập qua địa chỉ `http://<IP-may-chu>:5000`, hãy đổi `SECRET_KEY` trong `.env` sang chuỗi bí mật riêng (ứng dụng cũng tự động ép tắt `FLASK_DEBUG` nếu `HOST` khác `localhost`).
 
 ### Bước 4: Khởi tạo CSDL & Nạp dữ liệu mẫu
 ```powershell
 python database/seed.py --reset
 ```
+*(Khi phát triển mở rộng lược đồ về sau, có thể dùng `Flask-Migrate`: `flask --app run.py db init`, `flask --app run.py db migrate -m "mo ta"`, `flask --app run.py db upgrade`).*
 
-### Bước 5: Chạy Web Server
+### Bước 5: Khởi chạy Web Server
 ```powershell
 python run.py
 ```
+- **Giao diện chính:** `http://127.0.0.1:5000`
+- **Health check:** `http://127.0.0.1:5000/health`
 
-Mở trình duyệt truy cập:
-- **Trang ứng dụng:** `http://127.0.0.1:5000`
-- **Health check CSDL:** `http://127.0.0.1:5000/health`
-
-> **Mẹo chạy nhiều máy trong mạng LAN văn phòng BQT:** Đặt `HOST=0.0.0.0` trong file `.env` rồi chạy `python run.py`. Các máy khác cùng mạng Wi-Fi/LAN mở trình duyệt theo địa chỉ `http://<IP-may-chu>:5000` để dùng chung CSDL và kiểm thử chống thu trùng đồng thời.
-
----
-
-## 3. Tài khoản mẫu dùng thử (RBAC 4 vai trò)
-
-Sau khi chạy `python database/seed.py --reset`, hệ thống tạo sẵn 4 tài khoản đại diện cho 4 vai trò (mật khẩu chung: **`BlueMoon@2026`**):
-
-| Tên đăng nhập | Mật khẩu | Vai trò | Phạm vi quyền hạn chính |
-| :--- | :--- | :--- | :--- |
-| `admin` | `BlueMoon@2026` | **Trưởng ban (Admin)** | Toàn quyền hệ thống, quản lý tài khoản & phân quyền, gia hạn quỹ, khôi phục CSDL |
-| `ketoan` | `BlueMoon@2026` | **Kế toán** | Khoản thu, lịch sử đơn giá, phát hành kỳ thu & thông báo phí, thu phí, điều chỉnh thu nhầm, Audit Log, báo cáo tài chính, tạo bản sao lưu *(ẩn dữ liệu CCCD/nhân khẩu)* |
-| `thuquy` | `BlueMoon@2026` | **Thủ quỹ** | Xem danh mục căn hộ cơ bản, tra cứu `≤ 2s`, thu phí bắt buộc (FIFO) & đóng góp tự nguyện, in phiếu thu |
-| `canbo` | `BlueMoon@2026` | **Cán bộ BQT** | Quản lý căn hộ 30 tầng, Import Excel, chuyển nhượng, nhân khẩu, biến động cư trú, tạm trú/tạm vắng, báo cáo nhân khẩu Phường & xem thống kê đóng góp |
+### Bước 6: Chạy bộ kiểm thử tự động (`pytest`)
+```powershell
+pytest -v
+```
 
 ---
 
-## 4. Danh mục 12 Màn hình & Nghiệp vụ chính (`UC-01`..`UC-19`)
+## 3. Ma trận 4 Vai trò chuẩn thực tế (Nguyên tắc Bất kiêm nhiệm)
 
-- **`SCR-01` Đăng nhập (`UC-01`):** Mật khẩu băm BCrypt, nút Hiện/Ẩn mật khẩu, khóa tạm 15 phút sau 5 lần nhập sai, ghi Audit Log.
-- **`SCR-02` Hồ sơ cá nhân & Đổi mật khẩu (`UC-02`):** Cập nhật Họ tên, SĐT (`0xxxxxxxxx`), Email; bắt buộc đổi mật khẩu tạm lần đầu (`≥ 8` ký tự gồm chữ & số).
-- **`SCR-03` Quản lý tài khoản & RBAC (`UC-03`):** Cấp tài khoản mới, đổi vai trò, mở khóa sớm, đặt lại mật khẩu tạm, chặn khóa Admin hoạt động cuối cùng.
-- **`SCR-04` Căn hộ 30 tầng, Chuyển nhượng & Import Excel (`UC-04`, `UC-05`):** Lọc theo tầng `1..30` & 4 loại căn (`Kiot`, `Tầng đế`, `Căn hộ ở`, `Penthouse`); sửa diện tích không làm đổi tiền kỳ cũ; chặn xóa căn đã có giao dịch; xem trước Import Excel, cảnh báo nghi trùng tên khác dấu và xuất file dòng lỗi `.xlsx`.
-- **`SCR-05` Nhân khẩu, Biến động & Tạm trú/Tạm vắng (`UC-06`, `UC-07`):** Ràng buộc mỗi hộ đúng 1 Chủ hộ; ghi nhận `Mới sinh`, `Chuyển đến`, `Chuyển đi`, `Qua đời` (bắt buộc chọn chủ hộ mới khi chủ hộ rời đi); theo dõi tạm trú/tạm vắng và cảnh báo sắp hết hạn trước 7 ngày.
-- **`SCR-06` Khoản thu & Lịch sử đơn giá (`UC-09`):** Khoản thu bắt buộc (`m²` / cố định) và tự nguyện; chặn đặt hiệu lực đơn giá mới vào kỳ đã phát hành; đóng khoản thu thay vì xóa cứng.
-- **`SCR-07` Kỳ thu tháng & Thông báo phí (`UC-10`):** Tự động tính `m² × đơn giá hiệu lực` và đóng băng snapshot công nợ; in **`Mẫu 01` — Phiếu thông báo thu phí tháng** cho từng hộ hoặc cả tòa nhà.
-- **`SCR-08` Quầy thu phí `≤ 2s` & In phiếu thu (`UC-12`, `UC-13`, `UC-14`):** Tìm nhanh không dấu; phân bổ nộp một phần theo **FIFO** từ kỳ cũ nhất; chặn nộp dư; chống thu trùng đồng thời bằng `version`; in **`Mẫu 02` — Phiếu thu `PT-YYYYMM-xxxxx`** (`Bản gốc` / `BẢN SAO` / `ĐÃ ĐIỀU CHỈNH`, đọc số tiền bằng chữ).
-- **`SCR-09` Đợt đóng góp tự nguyện (`UC-11`):** Mở quỹ vận động tùy tâm, không sinh công nợ, tự chặn thu khi hết hạn và hỗ trợ gia hạn đợt.
-- **`SCR-10` Điều chỉnh thu nhầm & Audit Log (`UC-15`, `UC-16`):** Tạo bút toán điều chỉnh bắt buộc lý do `≥ 10` ký tự và tính lại công nợ; lọc & xuất Excel nhật ký Audit Log bất biến.
-- **`SCR-11` Báo cáo & Thống kê (`UC-08`, `UC-17`, `UC-18`):** Báo cáo thu phí tháng theo từng khoản (tách riêng thu tự nguyện), lọc hộ nợ `≥ N` kỳ quá hạn kèm SĐT, thống kê chi tiết đợt đóng góp, báo cáo nhân khẩu Phường theo 4 nhóm tuổi (`0–5`, `6–17`, `18–60`, `> 60`) và xuất `.xlsx`.
-- **`SCR-12` Sao lưu & Khôi phục CSDL (`UC-19`):** Sao lưu trực tuyến `.db`, xuất `.sql`, khôi phục an toàn (tự động tạo bản `pre_restore` trước khi ghi đè).
+Sau khi chạy `python database/seed.py --reset`, hệ thống tạo sẵn 4 tài khoản mẫu (mật khẩu chung: **`BlueMoon@2026`**) tuân thủ chặt chẽ nguyên tắc tách biệt trách nhiệm kế toán – thủ quỹ và bảo vệ dữ liệu cá nhân theo NĐ 13/2023/NĐ-CP:
+
+| Tài khoản mẫu | Vai trò thực tế | Quyền hạn được cấp & Giới hạn bất kiêm nhiệm |
+| :--- | :--- | :--- |
+| `admin` | **Trưởng BQT**<br>*(Quản trị & Giám sát)* | Quản lý tài khoản/RBAC, tải & khôi phục CSDL, mở/đóng/gia hạn quỹ đóng góp, xem toàn bộ báo cáo và **hậu kiểm độc lập toàn bộ Audit Log**.<br>*Giới hạn:* **Không trực tiếp đứng quầy thu tiền** và **không tự sửa số liệu phiếu thu/nhân khẩu**. |
+| `ketoan` | **Kế toán BQT**<br>*(Công nợ & Đối soát)* | Thiết lập khoản thu & đơn giá hiệu lực, phát hành kỳ thu & in Thông báo phí (`Mẫu 01`), **lập bút toán điều chỉnh cho phiếu thu sai của Thủ quỹ**, xem báo cáo tài chính & kích hoạt tạo bản sao lưu trên máy chủ.<br>*Giới hạn:* **Bất kiêm nhiệm — không trực tiếp thu tiền tại quầy**; **tuyệt đối không xem/tải được dữ liệu CCCD** (kể cả qua báo cáo, Audit Log hay file backup `.db`/`.sql`). |
+| `thuquy` | **Thủ quỹ (Thu ngân)**<br>*(Thu tiền tại quầy)* | **Vai trò duy nhất trực tiếp thu tiền & in Phiếu thu (`Mẫu 02`)** cho phí bắt buộc (gạch nợ tự động FIFO) và quỹ tự nguyện; xem danh mục căn hộ cơ bản.<br>*Giới hạn:* Không sửa đơn giá/kỳ thu, **không tự điều chỉnh giao dịch đã thu**, không xem CCCD/Audit Log. |
+| `canbo` | **Quản lý Cư dân**<br>*(Căn hộ & Nhân khẩu)* | **Chịu trách nhiệm chính** quản lý căn hộ 30 tầng, Import Excel, chuyển nhượng căn hộ, nhân khẩu (CCCD 12 số), biến động cư trú, tạm trú/tạm vắng; lập **Báo cáo nhân khẩu nộp Công an Phường** & xem thống kê đóng góp.<br>*Giới hạn:* Không can thiệp đơn giá, thu tiền hay báo cáo doanh thu. |
+
+### Bảng đối chiếu nhanh 4 vai trò × 12 màn hình (`SCR-01`..`SCR-12`)
+
+| Màn hình / Nghiệp vụ | Trưởng BQT (`admin`) | Kế toán (`ketoan`) | Thủ quỹ (`thuquy`) | Quản lý Cư dân (`canbo`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **SCR-01, 02:** Đăng nhập, Hồ sơ cá nhân, Đổi mật khẩu | ✔ | ✔ | ✔ | ✔ |
+| **SCR-03:** Cấp tài khoản, Đổi vai trò, Mở khóa, Đặt lại MK | **✔** | ✘ | ✘ | ✘ |
+| **SCR-04:** Căn hộ 30 tầng, Chuyển nhượng, Import Excel | Chỉ xem giám sát | Chỉ xem mã căn/m² | Chỉ xem mã căn/chủ hộ | **✔ (Chịu trách nhiệm)** |
+| **SCR-05:** Nhân khẩu (CCCD), Biến động, Tạm trú/Tạm vắng | Chỉ xem giám sát | ✘ *(Bảo vệ CCCD)* | ✘ *(Bảo vệ CCCD)* | **✔ (Chịu trách nhiệm)** |
+| **SCR-06, 07:** Khoản thu, Đơn giá, Phát hành Kỳ thu & Mẫu 01 | Chỉ xem & In Mẫu 01 | **✔ (Chịu trách nhiệm)** | ✘ | ✘ |
+| **SCR-08:** Trực tiếp Thu tiền FIFO & Lập Phiếu thu (Mẫu 02) | Chỉ tra cứu & xem phiếu | Chỉ tra cứu & đối soát | **✔ (Duy nhất thu tiền)** | ✘ |
+| **SCR-09:** Mở / Đóng đợt đóng góp tự nguyện | **✔** *(+Gia hạn)* | **✔** | Chỉ xem đợt đang mở | ✘ |
+| **SCR-10a:** Lập bút toán Điều chỉnh phiếu thu sai (`US-20`) | Chỉ xem giám sát | **✔ (Sửa sai cho Thủ quỹ)** | ✘ | ✘ |
+| **SCR-10b:** Nhật ký bất biến Audit Log (`US-05`) | **✔ (Toàn hệ thống)** | Chỉ xem log tài chính | ✘ | ✘ |
+| **SCR-11a:** Báo cáo thu phí tháng & Hộ nợ `≥ N` kỳ | **✔** | **✔** | ✘ | ✘ |
+| **SCR-11b:** Thống kê các đợt đóng góp tự nguyện | **✔** | **✔** | ✘ | **✔ (Xem/Xuất)** |
+| **SCR-11c:** Báo cáo nhân khẩu nộp Công an Phường | **✔** | ✘ *(Bảo vệ CCCD)* | ✘ | **✔** |
+| **SCR-12:** Sao lưu & Khôi phục CSDL (`UC-19`) | **✔ (Tải & Khôi phục)** | Chỉ bấm sao lưu lên server | ✘ | ✘ |
 
 ---
 
-## 5. Cấu trúc thư mục dự án
+## 4. Cấu trúc thư mục dự án
 
 ```text
 BlueMoon/
-├── run.py                          # Điểm khởi chạy ứng dụng Flask
+├── run.py                          # Điểm khởi chạy ứng dụng Flask (tự tắt debug nếu mở LAN)
 ├── requirements.txt                # Danh sách thư viện Python
-├── .env.example                    # Mẫu biến môi trường
+├── .env.example                    # Mẫu biến môi trường an toàn
 ├── database/
 │   └── seed.py                     # Khởi tạo 15 bảng, 4 Trigger & dữ liệu mẫu 30 tầng
 ├── scripts/
-│   └── backup_db.py                # Script sao lưu CSDL tự động 23:00 (giữ >= 30 bản)
+│   └── backup_db.py                # Sao lưu tự động 23:00 (>= 30 bản) & kiểm định file .db
+├── tests/
+│   └── test_bluemoon.py            # Bộ kiểm thử tự động pytest
 └── app/
-    ├── __init__.py                 # App Factory, Jinja2 filters & Dashboard
+    ├── __init__.py                 # App Factory, CSRFProtect, Flask-Migrate & Error Handlers
     ├── config.py                   # Cấu hình ứng dụng & phiên đăng nhập
     ├── decorators.py               # Kiểm tra đăng nhập & RBAC (@role_required)
-    ├── models.py                   # 15 bảng SQLAlchemy + 4 SQLite Triggers
-    ├── utils.py                    # Bỏ dấu tiếng Việt, đọc tiền bằng chữ, xuất Excel, Audit Log
+    ├── models.py                   # 15 bảng SQLAlchemy + 4 SQLite Triggers bất biến
+    ├── utils.py                    # Parse số/ngày an toàn, bỏ dấu, đọc tiền bằng chữ, Excel
     ├── modules/
-    │   ├── auth/                   # Đăng nhập, Hồ sơ, Quản lý tài khoản, Sao lưu CSDL
-    │   ├── residents/              # Căn hộ, Import Excel, Chuyển nhượng, Nhân khẩu, Tạm trú
+    │   ├── auth/                   # Đăng nhập, Hồ sơ, Quản lý tài khoản, Sao lưu/Khôi phục
+    │   ├── residents/              # Căn hộ, Import Excel xem trước, Nhân khẩu, Tạm trú
     │   ├── fees/                   # Khoản thu, Lịch sử đơn giá, Kỳ thu, Thông báo phí, Quỹ
     │   ├── payments/               # Quầy thu phí FIFO, Phiếu thu, Điều chỉnh & Audit Log
     │   └── reports/                # 4 báo cáo thống kê & kết xuất Excel (.xlsx)
     ├── static/                     # CSS nền trắng tối giản (style.css) & phím tắt JS (main.js)
-    └── templates/                  # Giao diện Jinja2 chia theo 5 phân hệ
+    └── templates/                  # Giao diện Jinja2 tích hợp CSRF token
 ```
 
 ---
 
-## 6. Thiết lập sao lưu tự động hằng ngày lúc 23:00 (`NFR-010`)
+## 5. Đặt lịch sao lưu tự động hằng ngày lúc 23:00 (`NFR-010`)
 
-Chạy thử sao lưu thủ công bằng dòng lệnh:
 ```powershell
+# Chạy sao lưu thủ công bằng dòng lệnh
 python scripts/backup_db.py
-```
 
-Đăng ký lịch tự động chạy lúc `23:00` mỗi ngày trên **Windows Task Scheduler** (giữ tối thiểu 30 bản gần nhất tại `instance/backups/`):
-```powershell
-schtasks /Create /SC DAILY /TN "BlueMoon_Daily_Backup" /TR "\"<duong-dan-tuyet-doi>\.venv\Scripts\python.exe\" \"<duong-dan-tuyet-doi>\scripts\backup_db.py\"" /ST 23:00
+# Đăng ký lịch tự động chạy lúc 23:00 mỗi ngày trên Windows Task Scheduler
+schtasks /Create /SC DAILY /TN "BlueMoon_Daily_Backup" /TR "\"<duong-dan-thu-muc>\.venv\Scripts\python.exe\" \"<duong-dan-thu-muc>\scripts\backup_db.py\"" /ST 23:00
 ```

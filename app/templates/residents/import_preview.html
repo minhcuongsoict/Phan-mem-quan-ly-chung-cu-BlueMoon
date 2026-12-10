@@ -20,6 +20,7 @@
 </div>
 
 <form action="{{ url_for('residents.import_confirm') }}" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% if suspected_rows %}
   <div class="bm-card mb-4 border-warning">
     <h5 class="fw-bold text-warning mb-2"><i class="bi bi-exclamation-triangle me-2"></i>Cảnh báo nghi trùng tên khác dấu ({{ suspected_rows|length }})</h5>

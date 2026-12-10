@@ -26,7 +26,7 @@ from app.models import (
     db,
 )
 from app.modules.reports import reports_bp
-from app.utils import build_excel_bytes, log_audit
+from app.utils import build_excel_bytes, log_audit, parse_date, parse_int
 
 
 def _calc_age(dob: date, ref_date: date | None = None) -> int:
@@ -40,14 +40,13 @@ def index():
     user = get_current_user()
     can_view_finance = user.role in (ROLE_ADMIN, ROLE_ACCOUNTANT)
     can_view_campaigns = user.role in (ROLE_ADMIN, ROLE_ACCOUNTANT, ROLE_STAFF)
-    # RBAC Matrix dòng 6: Báo cáo nhân khẩu Phường CHỈ cho Trưởng ban & Cán bộ BQT (Kế toán = ✘)
     can_view_residents = user.role in (ROLE_ADMIN, ROLE_STAFF)
 
     periods = BillingPeriod.query.order_by(BillingPeriod.period_month.desc()).all()
     selected_month = request.args.get("period") or (periods[0].period_month if periods else "")
-    min_debt_periods = max(1, request.args.get("min_periods", 2, type=int))
+    min_debt_periods = max(1, parse_int(request.args.get("min_periods"), 2) or 2)
 
-    selected_campaign_id = request.args.get("campaign_id", type=int)
+    selected_campaign_id = parse_int(request.args.get("campaign_id"))
     camp_from = request.args.get("camp_from", "").strip()
     camp_to = request.args.get("camp_to", "").strip()
 
@@ -70,7 +69,6 @@ def index():
                 monthly_summary["paid"] = sum(i.amount_paid for i in invs)
                 monthly_summary["remaining"] = max(0, monthly_summary["due"] - monthly_summary["paid"])
 
-                # Chi tiết từng khoản thu bắt buộc (US-21 AC1)
                 by_fee = {}
                 by_apt = {}
                 all_apts_in_bp = set()
@@ -90,7 +88,6 @@ def index():
                 monthly_summary["unpaid_apts"] = len(unpaid_households)
                 monthly_summary["paid_apts"] = max(0, len(all_apts_in_bp) - len(unpaid_households))
 
-            # Tách riêng tiền đóng góp tự nguyện thu trong tháng đó (US-21 AC2)
             vol_allocs = (
                 PaymentAllocation.query.join(Payment)
                 .filter(PaymentAllocation.campaign_id.isnot(None))
@@ -100,7 +97,6 @@ def index():
                 a.allocated_amount for a in vol_allocs if a.payment.paid_at.strftime("%Y-%m") == selected_month
             )
 
-        # 2. Lọc hộ nợ kéo dài >= N kỳ quá hạn (US-22)
         today = date.today()
         overdue_invs = (
             Invoice.query.join(BillingPeriod)
@@ -119,21 +115,20 @@ def index():
         ]
         long_debt_rows.sort(key=lambda x: x["total"], reverse=True)
 
-    # 3. Thống kê đợt đóng góp tự nguyện (US-23 — Admin, Kế toán, Cán bộ BQT xem)
     all_campaigns = Campaign.query.order_by(Campaign.created_at.desc()).all()
     if can_view_campaigns:
         total_occupied = max(1, Apartment.query.filter_by(status=APT_OCCUPIED).count())
-        dt_c_from = datetime.strptime(camp_from, "%Y-%m-%d") if camp_from else None
-        dt_c_to = datetime.strptime(camp_to + " 23:59:59", "%Y-%m-%d %H:%M:%S") if camp_to else None
+        d_c_from = parse_date(camp_from)
+        d_c_to = parse_date(camp_to)
 
         for c in all_campaigns:
             if selected_campaign_id and c.id != selected_campaign_id:
                 continue
             allocs = PaymentAllocation.query.join(Payment).filter(PaymentAllocation.campaign_id == c.id)
-            if dt_c_from:
-                allocs = allocs.filter(Payment.paid_at >= dt_c_from)
-            if dt_c_to:
-                allocs = allocs.filter(Payment.paid_at <= dt_c_to)
+            if d_c_from:
+                allocs = allocs.filter(Payment.paid_at >= datetime.combine(d_c_from, datetime.min.time()))
+            if d_c_to:
+                allocs = allocs.filter(Payment.paid_at <= datetime.combine(d_c_to, datetime.max.time()))
             alloc_list = allocs.order_by(Payment.paid_at.desc()).all()
 
             apts_joined = len({a.payment.apartment_id for a in alloc_list})
@@ -158,7 +153,6 @@ def index():
                     }
                 )
 
-    # 4. Báo cáo nhân khẩu cho Phường (US-11 — Chỉ Admin & Cán bộ BQT)
     age_groups = {"0-5": 0, "6-17": 0, "18-60": 0, ">60": 0}
     male_count = 0
     female_count = 0
@@ -168,8 +162,9 @@ def index():
     changes_in_range = 0
 
     if can_view_residents:
-        ref_end = datetime.strptime(res_to, "%Y-%m-%d").date() if res_to else date.today()
-        ref_start = datetime.strptime(res_from, "%Y-%m-%d").date() if res_from else None
+        parsed_res_to = parse_date(res_to)
+        ref_end = parsed_res_to or date.today()
+        ref_start = parse_date(res_from)
 
         active_residents = Resident.query.filter(
             Resident.status.in_([RES_PERMANENT, RES_TEMP_RESIDENCE, RES_TEMP_ABSENCE])
@@ -205,7 +200,7 @@ def index():
         cq = ResidenceChange.query
         if ref_start:
             cq = cq.filter(ResidenceChange.effective_date >= ref_start)
-        if res_to:
+        if parsed_res_to:
             cq = cq.filter(ResidenceChange.effective_date <= ref_end)
         changes_in_range = cq.count()
 
@@ -270,7 +265,7 @@ def export_monthly_excel():
 @role_required(ROLE_ADMIN, ROLE_ACCOUNTANT)
 def export_overdue_excel():
     user = get_current_user()
-    min_periods = max(1, request.args.get("min_periods", 2, type=int))
+    min_periods = max(1, parse_int(request.args.get("min_periods"), 2) or 2)
     today = date.today()
     overdue_invs = (
         Invoice.query.join(BillingPeriod)
@@ -306,17 +301,17 @@ def export_overdue_excel():
 @role_required(ROLE_ADMIN, ROLE_ACCOUNTANT, ROLE_STAFF)
 def export_campaigns_excel():
     user = get_current_user()
-    campaign_id = request.args.get("campaign_id", type=int)
-    camp_from = request.args.get("camp_from", "").strip()
-    camp_to = request.args.get("camp_to", "").strip()
+    campaign_id = parse_int(request.args.get("campaign_id"))
+    d_from = parse_date(request.args.get("camp_from"))
+    d_to = parse_date(request.args.get("camp_to"))
 
     q = PaymentAllocation.query.join(Payment).join(Campaign).filter(PaymentAllocation.campaign_id.isnot(None))
     if campaign_id:
         q = q.filter(PaymentAllocation.campaign_id == campaign_id)
-    if camp_from:
-        q = q.filter(Payment.paid_at >= datetime.strptime(camp_from, "%Y-%m-%d"))
-    if camp_to:
-        q = q.filter(Payment.paid_at <= datetime.strptime(camp_to + " 23:59:59", "%Y-%m-%d %H:%M:%S"))
+    if d_from:
+        q = q.filter(Payment.paid_at >= datetime.combine(d_from, datetime.min.time()))
+    if d_to:
+        q = q.filter(Payment.paid_at <= datetime.combine(d_to, datetime.max.time()))
 
     allocs = q.order_by(Payment.paid_at.desc()).all()
     rows = []

@@ -1,6 +1,12 @@
-"""Phân hệ Quản lý Căn hộ, Import Excel Xem trước, Chuyển nhượng, Nhân khẩu & Tạm trú (SCR-04, SCR-05)."""
+"""Phân hệ Quản lý Căn hộ, Import Excel Xem trước, Chuyển nhượng, Nhân khẩu & Tạm trú (SCR-04, SCR-05).
 
-from datetime import date, datetime
+Theo Ma trận Bất kiêm nhiệm thực tế:
+- Quản lý Cư dân (ROLE_STAFF): Chịu trách nhiệm chính cập nhật căn hộ, chuyển nhượng, nhân khẩu, tạm trú.
+- Trưởng BQT (ROLE_ADMIN): Chỉ xem tổng hợp/giám sát căn hộ & nhân khẩu (không tự sửa hằng ngày).
+- Kế toán & Thủ quỹ: Chỉ xem danh mục căn hộ cơ bản (mã căn, m², chủ hộ, SĐT), bị chặn xem CCCD/nhân khẩu.
+"""
+
+from datetime import date
 import io
 import json
 import os
@@ -31,7 +37,7 @@ from app.models import (
     db,
 )
 from app.modules.residents import residents_bp
-from app.utils import build_excel_bytes, log_audit, strip_accents
+from app.utils import build_excel_bytes, log_audit, parse_date, parse_float, parse_int, strip_accents
 
 ACTIVE_RES_STATUSES = (RES_PERMANENT, RES_TEMP_RESIDENCE, RES_TEMP_ABSENCE)
 
@@ -45,32 +51,31 @@ def _staging_file(user_id: int) -> str:
 @role_required(ROLE_ADMIN, ROLE_STAFF, ROLE_ACCOUNTANT, ROLE_TREASURER)
 def apartments():
     user = get_current_user()
-    can_manage = user.role in (ROLE_ADMIN, ROLE_STAFF)
+    can_manage = user.role == ROLE_STAFF
+    can_view_residents = user.role in (ROLE_ADMIN, ROLE_STAFF)
 
     if request.method == "POST":
         if not can_manage:
-            log_audit(user.id, "ACCESS_DENIED", "apartments", reason="Không có quyền sửa danh mục căn hộ")
+            log_audit(user.id, "ACCESS_DENIED", "apartments", reason="Chỉ Quản lý Cư dân được thêm/sửa/xóa căn hộ")
             db.session.commit()
             abort(403)
 
         action = request.form.get("action")
         if action == "create":
             code = request.form.get("code", "").strip().upper()
-            floor = int(request.form.get("floor", 0) or 0)
+            floor = parse_int(request.form.get("floor"))
             unit_type = request.form.get("unit_type", UNIT_APARTMENT)
-            try:
-                area_m2 = round(float(request.form.get("area_m2", 0) or 0), 2)
-            except ValueError:
-                area_m2 = 0
+            raw_area = parse_float(request.form.get("area_m2"))
+            area_m2 = round(raw_area, 2) if raw_area is not None else -1
             owner_name = request.form.get("owner_name", "").strip()
             phone = request.form.get("phone", "").strip()
 
             if not code:
                 flash("Mã căn hộ không được để trống.", "danger")
-            elif floor < 1 or floor > 30:
-                flash("Tầng phải nằm trong khoảng 1..30.", "danger")
+            elif floor is None or floor < 1 or floor > 30:
+                flash("Tầng không hợp lệ (phải là số nguyên từ 1 đến 30).", "danger")
             elif area_m2 <= 0:
-                flash("Diện tích căn hộ phải lớn hơn 0 m².", "danger")
+                flash("Diện tích căn hộ không hợp lệ (phải là số lớn hơn 0 m²).", "danger")
             elif Apartment.query.filter_by(code=code).first():
                 flash("Mã căn hộ đã tồn tại.", "danger")
             else:
@@ -102,19 +107,18 @@ def apartments():
                 flash(f"Đã thêm căn hộ {code}.", "success")
 
         elif action == "edit":
-            apt = db.get_or_404(Apartment, int(request.form.get("apartment_id", 0)))
-            floor = int(request.form.get("floor", apt.floor) or apt.floor)
+            apt_id = parse_int(request.form.get("apartment_id"), 0)
+            apt = db.get_or_404(Apartment, apt_id)
+            floor = parse_int(request.form.get("floor"))
             unit_type = request.form.get("unit_type", apt.unit_type)
-            try:
-                area_m2 = round(float(request.form.get("area_m2", 0) or 0), 2)
-            except ValueError:
-                area_m2 = 0
+            raw_area = parse_float(request.form.get("area_m2"))
+            area_m2 = round(raw_area, 2) if raw_area is not None else -1
             phone = request.form.get("phone", "").strip()
 
-            if floor < 1 or floor > 30:
-                flash("Tầng phải nằm trong khoảng 1..30.", "danger")
+            if floor is None or floor < 1 or floor > 30:
+                flash("Tầng phải là số nguyên từ 1 đến 30.", "danger")
             elif area_m2 <= 0:
-                flash("Diện tích phải lớn hơn 0 m².", "danger")
+                flash("Diện tích phải là số lớn hơn 0 m².", "danger")
             else:
                 old_val = f"Tầng {apt.floor}, {apt.unit_type}, {apt.area_m2}m², SĐT {apt.phone}"
                 apt.floor = floor
@@ -135,7 +139,8 @@ def apartments():
                 flash(f"Đã cập nhật căn hộ {apt.code} (công nợ các kỳ đã phát hành giữ nguyên).", "success")
 
         elif action == "delete":
-            apt = db.get_or_404(Apartment, int(request.form.get("apartment_id", 0)))
+            apt_id = parse_int(request.form.get("apartment_id"), 0)
+            apt = db.get_or_404(Apartment, apt_id)
             if apt.has_transactions:
                 flash(
                     f"Không thể xóa căn hộ {apt.code} vì đã phát sinh kỳ thu hoặc giao dịch tài chính.",
@@ -154,7 +159,7 @@ def apartments():
         return redirect(url_for("residents.apartments"))
 
     q = request.args.get("q", "").strip()
-    floor_filter = request.args.get("floor", type=int)
+    floor_filter = parse_int(request.args.get("floor"))
     unit_type = request.args.get("unit_type", "").strip()
     status = request.args.get("status", "").strip()
 
@@ -184,11 +189,12 @@ def apartments():
         status=status,
         unit_types=UNIT_TYPE_LABELS,
         can_manage=can_manage,
+        can_view_residents=can_view_residents,
     )
 
 
 @residents_bp.route("/apartments/template.xlsx")
-@role_required(ROLE_ADMIN, ROLE_STAFF)
+@role_required(ROLE_STAFF)
 def download_import_template():
     stream = build_excel_bytes(
         "MẪU IMPORT DANH SÁCH CĂN HỘ BLUEMOON",
@@ -201,23 +207,22 @@ def download_import_template():
     return send_file(stream, as_attachment=True, download_name="mau_import_can_ho.xlsx")
 
 
-# ==============================================================================
-# UC-05 / US-26: IMPORT EXCEL XEM TRƯỚC, CẢNH BÁO NGHI TRÙNG DẤU & XUẤT DÒNG LỖI
-# ==============================================================================
-
 @residents_bp.route("/apartments/import-preview", methods=["POST"])
-@role_required(ROLE_ADMIN, ROLE_STAFF)
+@role_required(ROLE_STAFF)
 def import_preview():
     user = get_current_user()
     file = request.files.get("excel_file")
-    if not file or not file.filename.lower().endswith(".xlsx"):
+    if not file or not file.filename or not file.filename.lower().endswith(".xlsx"):
         flash("Vui lòng chọn tệp Excel (.xlsx) hợp lệ.", "danger")
         return redirect(url_for("residents.apartments"))
 
-    wb = load_workbook(io.BytesIO(file.read()), data_only=True)
-    ws = wb.active
+    try:
+        wb = load_workbook(io.BytesIO(file.read()), data_only=True)
+    except Exception:
+        flash("Không thể đọc tệp Excel. Vui lòng kiểm tra lại định dạng .xlsx.", "danger")
+        return redirect(url_for("residents.apartments"))
 
-    # Tìm dòng tiêu đề (dòng 1 hoặc dòng 3 nếu dùng file mẫu có tiêu đề lớn ở dòng 1)
+    ws = wb.active
     header_row_idx = 1
     headers_raw = []
     for r_idx in range(1, min(5, ws.max_row + 1)):
@@ -258,19 +263,14 @@ def import_preview():
         if not row or all(c is None or str(c).strip() == "" for c in row):
             continue
         code = str(row[0] or "").strip().upper()
-        try:
-            floor = int(row[1] or 0)
-        except (TypeError, ValueError):
-            floor = 0
-        utype = str(row[2] or UNIT_APARTMENT).strip().upper()
+        floor = parse_int(row[1], 0) or 0
+        utype = str(row[2] if len(row) > 2 and row[2] else UNIT_APARTMENT).strip().upper()
         if utype not in UNIT_TYPE_LABELS:
             utype = UNIT_APARTMENT
-        try:
-            area = round(float(row[3] or 0), 2)
-        except (TypeError, ValueError):
-            area = 0.0
-        owner = str(row[4] or "").strip()
-        phone = str(row[5] or "").strip()
+        raw_area = parse_float(row[3] if len(row) > 3 else 0, 0.0)
+        area = round(raw_area, 2) if raw_area is not None else 0.0
+        owner = str(row[4] if len(row) > 4 and row[4] else "").strip()
+        phone = str(row[5] if len(row) > 5 and row[5] else "").strip()
         owner_unsigned = strip_accents(owner)
 
         item = {
@@ -334,7 +334,7 @@ def import_preview():
 
 
 @residents_bp.route("/apartments/import-errors.xlsx")
-@role_required(ROLE_ADMIN, ROLE_STAFF)
+@role_required(ROLE_STAFF)
 def export_import_errors():
     user = get_current_user()
     sfile = _staging_file(user.id)
@@ -355,7 +355,7 @@ def export_import_errors():
 
 
 @residents_bp.route("/apartments/import-confirm", methods=["POST"])
-@role_required(ROLE_ADMIN, ROLE_STAFF)
+@role_required(ROLE_STAFF)
 def import_confirm():
     user = get_current_user()
     sfile = _staging_file(user.id)
@@ -366,7 +366,9 @@ def import_confirm():
     with open(sfile, "r", encoding="utf-8") as fp:
         payload = json.load(fp)
 
-    approved_suspect_rows = {int(x) for x in request.form.getlist("approve_suspect")}
+    approved_suspect_rows = {
+        parsed for x in request.form.getlist("approve_suspect") if (parsed := parse_int(x)) is not None
+    }
     added = 0
     updated = 0
 
@@ -437,28 +439,31 @@ def import_confirm():
     return redirect(url_for("residents.apartments"))
 
 
-# ==============================================================================
-# CHI TIẾT CĂN HỘ, CHUYỂN NHƯỢNG, NHÂN KHẨU & BIẾN ĐỘNG (UC-04, UC-06 / SCR-05)
-# ==============================================================================
-
 @residents_bp.route("/apartments/<int:apt_id>", methods=["GET", "POST"])
 @role_required(ROLE_ADMIN, ROLE_STAFF)
 def apartment_detail(apt_id: int):
     user = get_current_user()
+    can_manage = user.role == ROLE_STAFF
     apt = db.get_or_404(Apartment, apt_id)
 
     if request.method == "POST":
+        if not can_manage:
+            log_audit(user.id, "ACCESS_DENIED", "residents", apt.id, reason="Chỉ Quản lý Cư dân được cập nhật nhân khẩu/chuyển nhượng")
+            db.session.commit()
+            abort(403)
+
         action = request.form.get("action")
         if action == "transfer":
             new_owner = request.form.get("new_owner_name", "").strip()
             new_cccd = request.form.get("new_owner_cccd", "").strip()
             new_phone = request.form.get("new_phone", "").strip()
-            tdate_str = request.form.get("transfer_date", "")
+            tdate = parse_date(request.form.get("transfer_date"), date.today())
             note = request.form.get("note", "").strip() or "Chuyển nhượng căn hộ"
-            tdate = datetime.strptime(tdate_str, "%Y-%m-%d").date() if tdate_str else date.today()
 
             if not new_owner:
                 flash("Vui lòng nhập tên chủ hộ mới.", "danger")
+            elif tdate is None:
+                flash("Ngày chuyển nhượng không đúng định dạng.", "danger")
             elif new_cccd and (len(new_cccd) != 12 or not new_cccd.isdigit()):
                 flash("CCCD chủ hộ mới phải gồm đúng 12 chữ số.", "danger")
             else:
@@ -495,7 +500,7 @@ def apartment_detail(apt_id: int):
 
         elif action == "add_resident":
             full_name = request.form.get("full_name", "").strip()
-            dob_str = request.form.get("dob", "")
+            dob = parse_date(request.form.get("dob"))
             gender = request.form.get("gender", "Nam")
             cccd = request.form.get("cccd", "").strip() or None
             relationship = request.form.get("relationship", "Thành viên").strip()
@@ -504,24 +509,23 @@ def apartment_detail(apt_id: int):
             occupation = request.form.get("occupation", "").strip()
             status = request.form.get("status", RES_PERMANENT)
             change_type = request.form.get("change_type", "Chuyển đến")
-            eff_str = request.form.get("effective_date", "")
-            eff_date = datetime.strptime(eff_str, "%Y-%m-%d").date() if eff_str else date.today()
+            eff_date = parse_date(request.form.get("effective_date"), date.today())
 
             existing_owner = apt.residents.filter(
                 Resident.is_owner.is_(True), Resident.status.in_(ACTIVE_RES_STATUSES)
             ).first()
 
-            if not full_name or not dob_str:
-                flash("Họ tên và ngày sinh là bắt buộc.", "danger")
-            elif eff_date > date.today():
-                flash("Ngày hiệu lực biến động không được ở tương lai.", "danger")
+            if not full_name or dob is None:
+                flash("Họ tên và ngày sinh hợp lệ là bắt buộc.", "danger")
+            elif eff_date is None or eff_date > date.today():
+                flash("Ngày hiệu lực biến động không hợp lệ hoặc vượt quá hôm nay.", "danger")
             elif cccd and (len(cccd) != 12 or not cccd.isdigit()):
                 flash("CCCD phải gồm đúng 12 chữ số (hoặc để trống với trẻ < 14 tuổi).", "danger")
             elif cccd and Resident.query.filter_by(cccd=cccd).first():
                 flash(f"Số CCCD {cccd} đã tồn tại trong hệ thống.", "danger")
             elif is_owner and existing_owner and not replace_owner:
                 flash(
-                    f"Hộ đã có chủ hộ ({existing_owner.full_name}). Vui lòng tích chọn 'Thay thế chủ hộ hiện tại' hoặc chọn quan hệ khác (mỗi hộ đúng 1 chủ hộ).",
+                    f"Hộ đã có chủ hộ ({existing_owner.full_name}). Vui lòng tích chọn 'Thay thế chủ hộ hiện tại' hoặc chọn quan hệ khác.",
                     "danger",
                 )
             else:
@@ -529,7 +533,6 @@ def apartment_detail(apt_id: int):
                     existing_owner.is_owner = False
                     if existing_owner.relationship.lower() == "chủ hộ":
                         existing_owner.relationship = "Thành viên"
-                dob = datetime.strptime(dob_str, "%Y-%m-%d").date()
                 if is_owner:
                     relationship = "Chủ hộ"
                     apt.current_owner_name = full_name
@@ -564,24 +567,25 @@ def apartment_detail(apt_id: int):
                 flash(f"Đã thêm nhân khẩu {full_name} ({change_type}).", "success")
 
         elif action == "edit_resident":
-            res = db.get_or_404(Resident, int(request.form.get("resident_id", 0)))
+            res_id = parse_int(request.form.get("resident_id"), 0)
+            res = db.get_or_404(Resident, res_id)
             full_name = request.form.get("full_name", "").strip()
-            dob_str = request.form.get("dob", "")
+            dob = parse_date(request.form.get("dob"))
             gender = request.form.get("gender", res.gender)
             cccd = request.form.get("cccd", "").strip() or None
             relationship = request.form.get("relationship", res.relationship).strip()
             occupation = request.form.get("occupation", "").strip()
 
             dup_cccd = Resident.query.filter(Resident.cccd == cccd, Resident.id != res.id).first() if cccd else None
-            if not full_name or not dob_str:
-                flash("Họ tên và ngày sinh không được để trống.", "danger")
+            if not full_name or dob is None:
+                flash("Họ tên và ngày sinh hợp lệ không được để trống.", "danger")
             elif cccd and (len(cccd) != 12 or not cccd.isdigit()):
                 flash("CCCD phải đúng 12 chữ số.", "danger")
             elif dup_cccd:
                 flash(f"Số CCCD {cccd} đã thuộc về nhân khẩu khác.", "danger")
             else:
                 res.full_name = full_name
-                res.dob = datetime.strptime(dob_str, "%Y-%m-%d").date()
+                res.dob = dob
                 res.gender = gender
                 res.cccd = cccd
                 res.relationship = "Chủ hộ" if res.is_owner else relationship
@@ -594,26 +598,24 @@ def apartment_detail(apt_id: int):
                 flash(f"Đã cập nhật thông tin nhân khẩu {full_name}.", "success")
 
         elif action == "residence_change":
-            res_id = int(request.form.get("resident_id", 0))
+            res_id = parse_int(request.form.get("resident_id"), 0)
             change_type = request.form.get("change_type", "Chuyển đi")
-            eff_str = request.form.get("effective_date", "")
+            eff_date = parse_date(request.form.get("effective_date"))
             note = request.form.get("note", "").strip()
-            new_owner_id = request.form.get("new_owner_resident_id", type=int)
+            new_owner_id = parse_int(request.form.get("new_owner_resident_id"))
 
             res = db.get_or_404(Resident, res_id)
-            eff_date = datetime.strptime(eff_str, "%Y-%m-%d").date() if eff_str else date.today()
-            if eff_date > date.today():
-                flash("Ngày hiệu lực biến động không được ở tương lai.", "danger")
+            if eff_date is None or eff_date > date.today():
+                flash("Ngày hiệu lực biến động không hợp lệ hoặc ở tương lai.", "danger")
                 return redirect(url_for("residents.apartment_detail", apt_id=apt.id))
 
-            # US-09 AC4: Chủ hộ chuyển đi hoặc qua đời -> bắt buộc chọn chủ hộ mới nếu hộ còn thành viên
             other_active = apt.residents.filter(
                 Resident.id != res.id, Resident.status.in_(ACTIVE_RES_STATUSES)
             ).all()
             if res.is_owner and change_type in ("Chuyển đi", "Qua đời"):
                 if other_active and not new_owner_id:
                     flash(
-                        "Nhân khẩu này đang là Chủ hộ! Bắt buộc chọn một thành viên khác làm Chủ hộ mới trước khi lưu biến động.",
+                        "Nhân khẩu này đang là Chủ hộ! Bắt buộc chọn một thành viên khác làm Chủ hộ mới trước khi lưu.",
                         "danger",
                     )
                     return redirect(url_for("residents.apartment_detail", apt_id=apt.id))
@@ -686,6 +688,7 @@ def apartment_detail(apt_id: int):
         histories=histories,
         change_logs=change_logs,
         today_iso=date.today().isoformat(),
+        can_manage=can_manage,
     )
 
 
@@ -693,19 +696,26 @@ def apartment_detail(apt_id: int):
 @role_required(ROLE_ADMIN, ROLE_STAFF)
 def temp_residences():
     user = get_current_user()
+    can_manage = user.role == ROLE_STAFF
+
     if request.method == "POST":
+        if not can_manage:
+            log_audit(user.id, "ACCESS_DENIED", "temp_residences", reason="Chỉ Quản lý Cư dân được cập nhật tạm trú/tạm vắng")
+            db.session.commit()
+            abort(403)
+
         action = request.form.get("action")
         if action == "create":
-            apt_id = int(request.form.get("apartment_id", 0))
-            resident_id = request.form.get("resident_id", type=int) or None
+            apt_id = parse_int(request.form.get("apartment_id"), 0)
+            resident_id = parse_int(request.form.get("resident_id"))
             rtype = request.form.get("type", RES_TEMP_RESIDENCE)
             full_name = request.form.get("full_name", "").strip()
             cccd = request.form.get("cccd", "").strip()
             address = request.form.get("address", "").strip()
             destination = request.form.get("destination", "").strip()
             reason = request.form.get("reason", "").strip()
-            start_d = datetime.strptime(request.form.get("start_date"), "%Y-%m-%d").date()
-            end_d = datetime.strptime(request.form.get("end_date"), "%Y-%m-%d").date()
+            start_d = parse_date(request.form.get("start_date"))
+            end_d = parse_date(request.form.get("end_date"))
 
             linked_res = db.session.get(Resident, resident_id) if resident_id else None
             if linked_res:
@@ -713,8 +723,12 @@ def temp_residences():
                 cccd = cccd or (linked_res.cccd or "")
                 apt_id = linked_res.apartment_id
 
-            if not full_name:
+            if not apt_id or not db.session.get(Apartment, apt_id):
+                flash("Căn hộ khai báo không hợp lệ.", "danger")
+            elif not full_name:
                 flash("Họ và tên người khai báo là bắt buộc.", "danger")
+            elif start_d is None or end_d is None:
+                flash("Ngày bắt đầu và ngày kết thúc không đúng định dạng.", "danger")
             elif cccd and (len(cccd) != 12 or not cccd.isdigit()):
                 flash("Số CCCD phải gồm đúng 12 chữ số.", "danger")
             elif end_d < start_d:
@@ -743,7 +757,8 @@ def temp_residences():
                 flash(f"Đã ghi nhận khai báo {rtype} cho {full_name}.", "success")
 
         elif action == "end":
-            tr = db.get_or_404(TempResidence, int(request.form.get("temp_id", 0)))
+            temp_id = parse_int(request.form.get("temp_id"), 0)
+            tr = db.get_or_404(TempResidence, temp_id)
             tr.status = STATUS_ENDED
             if tr.resident_id:
                 linked = db.session.get(Resident, tr.resident_id)
@@ -763,4 +778,5 @@ def temp_residences():
         records=records,
         apartments=apts,
         all_residents=all_residents,
+        can_manage=can_manage,
     )

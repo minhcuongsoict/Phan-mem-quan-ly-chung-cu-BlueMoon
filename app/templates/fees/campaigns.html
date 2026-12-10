@@ -45,7 +45,7 @@
       </div>
 
       <div class="mt-auto d-flex flex-wrap gap-2">
-        {% if c.is_open_for_donation %}
+        {% if c.is_open_for_donation and current_user.role == 'TREASURER' %}
         <a href="{{ url_for('payments.collect') }}#voluntary" class="bm-pill-btn bm-pill-blue flex-fill">
           <i class="bi bi-heart"></i> Ghi nhận đóng góp
         </a>
@@ -57,6 +57,7 @@
         {% endif %}
         {% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
         <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="toggle">
           <input type="hidden" name="campaign_id" value="{{ c.id }}">
           <button class="bm-pill-btn bm-pill-amber">{{ 'Đóng quỹ' if c.status == 'ACTIVE' else 'Mở lại' }}</button>
@@ -70,6 +71,7 @@
   <div class="modal fade" id="extModal{{ c.id }}" tabindex="-1">
     <div class="modal-dialog">
       <form method="post" class="modal-content">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="extend">
         <input type="hidden" name="campaign_id" value="{{ c.id }}">
         <div class="modal-header">
@@ -95,6 +97,7 @@
 <div class="modal fade" id="addCampModal" tabindex="-1">
   <div class="modal-dialog">
     <form method="post" class="modal-content">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Mở đợt đóng góp tự nguyện (US-14)</h5>
