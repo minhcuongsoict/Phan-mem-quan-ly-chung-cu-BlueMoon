@@ -1,1 +1,1 @@
-# Ph-n-m-m-qu-n-l-chung-c-BlueMoon
+# Phần mềm quản lý chung cư BlueMoon
