@@ -36,8 +36,8 @@
             <tr>
               <th>Số phiếu</th>
               <th>Căn hộ / Người nộp</th>
-              <th>Ngày thu</th>
-              <th>Người thu</th>
+              <th>Chi tiết các khoản, kỳ &amp; số tiền</th>
+              <th>Ngày thu / Người thu</th>
               <th class="text-end">Số tiền hiệu lực</th>
               <th>Trạng thái</th>
               <th class="text-end">Thao tác</th>
@@ -48,8 +48,21 @@
             <tr>
               <td class="fw-semibold">{{ p.receipt_no }}</td>
               <td>{{ p.apartment.code }} · {{ p.payer_name or p.apartment.current_owner_name }}</td>
-              <td>{{ p.paid_at|datetime_vn }}</td>
-              <td>{{ p.collector.full_name }}</td>
+              <td class="small">
+                {% for a in p.allocations.all() %}
+                  <div>
+                    {% if a.invoice %}
+                      <strong>{{ a.invoice.fee_type.name }}</strong> ({{ a.invoice.billing_period.period_month|period_vn }}): {{ a.allocated_amount|vnd }}
+                    {% elif a.campaign %}
+                      <strong>{{ a.campaign.name }}</strong>: {{ a.allocated_amount|vnd }}
+                    {% endif %}
+                  </div>
+                {% endfor %}
+              </td>
+              <td class="small">
+                <div>{{ p.paid_at|datetime_vn }}</div>
+                <div class="text-muted">{{ p.collector.full_name }}</div>
+              </td>
               <td class="text-end fw-bold">{{ p.total_amount|vnd }}</td>
               <td>
                 {% if p.is_adjusted %}

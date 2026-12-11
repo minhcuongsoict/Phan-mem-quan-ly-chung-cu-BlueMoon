@@ -51,7 +51,8 @@
       <tr>
         <th>STT</th>
         <th>Kỳ thu</th>
-        <th>Tên khoản thu / Quỹ đóng góp</th>
+        <th>Tên khoản thu / Dịch vụ / Quỹ</th>
+        <th>Diễn giải chi tiết</th>
         <th class="text-end">Số tiền phân bổ (VNĐ)</th>
       </tr>
     </thead>
@@ -68,9 +69,24 @@
         </td>
         <td>
           {% if a.invoice %}
-            {{ a.invoice.fee_type.name }}
+            <span class="fw-medium">{{ a.invoice.fee_type.name }}</span>
           {% elif a.campaign %}
-            {{ a.campaign.name }}
+            <span class="fw-medium">{{ a.campaign.name }}</span>
+          {% endif %}
+        </td>
+        <td class="small text-muted">
+          {% if a.invoice %}
+            {% if a.invoice.description_snapshot %}
+              {{ a.invoice.description_snapshot }}
+            {% elif a.invoice.fee_type.calc_method == 'PER_M2' %}
+              {{ a.invoice.area_snapshot }} m² × {{ a.invoice.unit_price_snapshot|vnd }}/m²
+            {% elif a.invoice.fee_type.calc_method == 'PER_VEHICLE' %}
+              {{ a.invoice.quantity_snapshot }} xe × {{ a.invoice.unit_price_snapshot|vnd }}/xe
+            {% else %}
+              Mức cố định theo hộ
+            {% endif %}
+          {% else %}
+            Đóng góp tự nguyện
           {% endif %}
         </td>
         <td class="text-end fw-semibold">{{ a.allocated_amount|vnd }}</td>
@@ -79,7 +95,7 @@
     </tbody>
     <tfoot>
       <tr>
-        <th colspan="3" class="text-end">Tổng số tiền đã thu:</th>
+        <th colspan="4" class="text-end">Tổng số tiền đã thu:</th>
         <th class="text-end fs-5 text-primary">{{ payment.total_amount|vnd }}</th>
       </tr>
     </tfoot>

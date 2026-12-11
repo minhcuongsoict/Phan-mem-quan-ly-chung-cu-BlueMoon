@@ -1,7 +1,6 @@
-"""Nạp dữ liệu mẫu đầy đủ 15 bảng cho hệ thống BlueMoon v1.0.
+"""Nạp dữ liệu mẫu [DEMO] đầy đủ 17 bảng cho hệ thống BlueMoon v2.0.
 
-Chạy lệnh:
-    python database/seed.py --reset
+Chỉ chạy trên CSDL mới/tạm. KHÔNG chạy --reset trên CSDL đang có dữ liệu thật cần giữ.
 """
 
 import argparse
@@ -20,6 +19,7 @@ from app.models import (
     CALC_FIXED,
     CALC_PER_M2,
     Campaign,
+    DEFAULT_PARKING_PRICES,
     FeePrice,
     FeeType,
     INV_PAID,
@@ -29,6 +29,7 @@ from app.models import (
     METHOD_CASH,
     METHOD_TRANSFER,
     OwnerHistory,
+    PARKING_FEE_CODES,
     Payment,
     PaymentAllocation,
     RES_PERMANENT,
@@ -40,15 +41,26 @@ from app.models import (
     ResidenceChange,
     Resident,
     STATUS_ACTIVE,
+    STATUS_INACTIVE,
     TempResidence,
     UNIT_APARTMENT,
     UNIT_KIOT,
     UNIT_PENTHOUSE,
     UNIT_PODIUM,
+    UTILITY_FEE_CODES,
+    UTIL_ELECTRICITY,
+    UTIL_INTERNET,
+    UTIL_WATER,
     User,
+    UtilityBill,
+    VEHICLE_CAR,
+    VEHICLE_MOTORBIKE,
+    VEHICLE_TYPE_LABELS,
+    Vehicle,
     db,
+    ensure_v2_fee_types,
 )
-from app.utils import log_audit, strip_accents
+from app.utils import format_date_vn, format_vnd, log_audit, strip_accents
 
 
 def seed(reset: bool = False) -> None:
@@ -178,11 +190,40 @@ def seed(reset: bool = False) -> None:
             )
         )
 
-        # 4. Khoản thu & Đơn giá theo 4 loại căn
+        # 4. Khoản thu & Đơn giá theo 4 loại căn + 5 khoản thu hệ thống v2
         fee_service = FeeType(name="Phí dịch vụ chung cư", is_mandatory=True, calc_method=CALC_PER_M2)
         fee_mgmt = FeeType(name="Phí quản lý vận hành", is_mandatory=True, calc_method=CALC_PER_M2)
         fee_trash = FeeType(name="Phí vệ sinh môi trường", is_mandatory=True, calc_method=CALC_FIXED)
         db.session.add_all([fee_service, fee_mgmt, fee_trash])
+        db.session.flush()
+        v2_fees = ensure_v2_fee_types(users["ketoan"].id)
+
+        # 4B. Phương tiện gửi xe mẫu [DEMO]
+        sample_vehicles = [
+            ("0601", VEHICLE_MOTORBIKE, "29B1-60101", "Honda Vision - Trắng", STATUS_ACTIVE, date(2026, 1, 10), None, "[DEMO] Xe máy chủ hộ"),
+            ("0601", VEHICLE_MOTORBIKE, "29B1-60102", "Honda Lead - Đỏ", STATUS_ACTIVE, date(2026, 2, 15), None, "[DEMO] Xe máy thành viên"),
+            ("0601", VEHICLE_CAR, "30A-601.01", "Toyota Vios - Bạc", STATUS_ACTIVE, date(2026, 3, 1), None, "[DEMO] Ô tô hầm B1"),
+            ("12A05", VEHICLE_MOTORBIKE, "29H1-12501", "Yamaha Grande - Xanh", STATUS_ACTIVE, date(2026, 1, 5), None, "[DEMO] Xe máy"),
+            ("12A05", VEHICLE_CAR, "30K-125.05", "Mazda CX-5 - Đen", STATUS_ACTIVE, date(2026, 1, 5), None, "[DEMO] Ô tô"),
+            ("1501", VEHICLE_MOTORBIKE, "29D1-15011", "Honda SH - Đen", STATUS_ACTIVE, date(2026, 1, 1), None, "[DEMO] Xe máy"),
+            ("1501", VEHICLE_MOTORBIKE, "29D1-15012", "Honda Wave - Xanh", STATUS_INACTIVE, date(2026, 1, 1), date(2026, 11, 15), "[DEMO] Đã bán xe"),
+            ("PH01", VEHICLE_CAR, "30E-999.01", "Mercedes GLC - Trắng", STATUS_ACTIVE, date(2026, 1, 1), None, "[DEMO] Ô tô Penthouse"),
+            ("0801", VEHICLE_MOTORBIKE, "29C1-08011", "Honda AirBlade - Xám", STATUS_ACTIVE, date(2026, 4, 1), None, "[DEMO] Xe máy"),
+        ]
+        for code, vtype, plate, brand, st, reg_d, deact_d, note in sample_vehicles:
+            db.session.add(
+                Vehicle(
+                    apartment_id=apartments[code].id,
+                    vehicle_type=vtype,
+                    license_plate=plate,
+                    brand_color=brand,
+                    status=st,
+                    registered_date=reg_d,
+                    deactivated_date=deact_d,
+                    note=note,
+                    recorded_by=users["canbo"].id,
+                )
+            )
         db.session.flush()
 
         prices = [
@@ -270,7 +311,83 @@ def seed(reset: bool = False) -> None:
                     )
         db.session.flush()
 
-        # Tạo phiếu thu mẫu cho 1501 (đã đóng đủ 2026-11)
+        # 6B. Phí gửi xe theo kỳ & Hóa đơn Điện / Nước / Internet mẫu [DEMO]
+        for bp in (bp_11, bp_12):
+            for code in ("0601", "12A05", "1501", "PH01", "0801"):
+                apt = apartments[code]
+                eff_v = [v for v in apt.vehicles.all() if v.is_effective_for_period(bp.period_month)]
+                for vtype in (VEHICLE_MOTORBIKE, VEHICLE_CAR):
+                    matched_v = [v for v in eff_v if v.vehicle_type == vtype]
+                    if not matched_v:
+                        continue
+                    qty = len(matched_v)
+                    unit_p = DEFAULT_PARKING_PRICES[vtype]
+                    due = qty * unit_p
+                    paid = due if (bp.period_month == "2026-11" and code in ("1501", "PH01", "0601")) else 0
+                    st = INV_PAID if paid == due else INV_UNPAID
+                    plates = ", ".join(v.license_plate for v in matched_v)
+                    db.session.add(
+                        Invoice(
+                            billing_period_id=bp.id,
+                            apartment_id=apt.id,
+                            fee_type_id=v2_fees[PARKING_FEE_CODES[vtype]].id,
+                            area_snapshot=0.0,
+                            quantity_snapshot=qty,
+                            unit_price_snapshot=unit_p,
+                            description_snapshot=f"{qty} {VEHICLE_TYPE_LABELS[vtype].lower()} × {format_vnd(unit_p)} (BS: {plates})",
+                            amount_due=due,
+                            amount_paid=paid,
+                            status=st,
+                        )
+                    )
+
+        sample_utilities = [
+            (bp_11, "1501", UTIL_ELECTRICITY, "EVN Hà Nội", "EVN-202611-1501", date(2026, 11, 25), 780_000, True),
+            (bp_11, "1501", UTIL_WATER, "Nước sạch Hà Đông", "NS-202611-1501", date(2026, 11, 25), 145_000, True),
+            (bp_11, "1501", UTIL_INTERNET, "FPT Telecom", "FPT-202611-1501", date(2026, 11, 25), 220_000, True),
+            (bp_12, "0601", UTIL_ELECTRICITY, "EVN Hà Nội", "EVN-202612-0601", date(2026, 12, 25), 920_000, False),
+            (bp_12, "0601", UTIL_WATER, "Nước sạch Hà Đông", "NS-202612-0601", date(2026, 12, 25), 160_000, False),
+            (bp_12, "0601", UTIL_INTERNET, "VNPT Hà Nội", "VNPT-202612-0601", date(2026, 12, 25), 250_000, False),
+            (bp_12, "12A05", UTIL_ELECTRICITY, "EVN Hà Nội", "EVN-202612-12A05", date(2026, 12, 25), 1_150_000, False),
+            (bp_12, "12A05", UTIL_WATER, "Nước sạch Hà Đông", "NS-202612-12A05", date(2026, 12, 25), 190_000, False),
+            (bp_12, "12A05", UTIL_INTERNET, "Viettel Telecom", "VT-202612-12A05", date(2026, 12, 25), 240_000, False),
+        ]
+        for bp, code, stype, provider, ref, due_d, amt, is_paid in sample_utilities:
+            apt = apartments[code]
+            bill = UtilityBill(
+                apartment_id=apt.id,
+                billing_period_id=bp.id,
+                service_type=stype,
+                provider_name=provider,
+                bill_ref=ref,
+                period_month=bp.period_month,
+                due_date=due_d,
+                amount=amt,
+                status=INV_PAID if is_paid else INV_UNPAID,
+                note="[DEMO] Hóa đơn thu hộ nhà cung cấp",
+                created_by=users["ketoan"].id,
+                updated_by=users["ketoan"].id,
+            )
+            db.session.add(bill)
+            db.session.flush()
+            db.session.add(
+                Invoice(
+                    billing_period_id=bp.id,
+                    apartment_id=apt.id,
+                    fee_type_id=v2_fees[UTILITY_FEE_CODES[stype]].id,
+                    utility_bill_id=bill.id,
+                    area_snapshot=0.0,
+                    quantity_snapshot=1,
+                    unit_price_snapshot=amt,
+                    description_snapshot=f"Mã HĐ: {ref} · {provider} · Hạn: {format_date_vn(due_d)}",
+                    amount_due=amt,
+                    amount_paid=amt if is_paid else 0,
+                    status=INV_PAID if is_paid else INV_UNPAID,
+                )
+            )
+        db.session.flush()
+
+        # Tạo phiếu thu mẫu cho 1501 (đã đóng đủ 2026-11 gồm phí căn hộ + gửi xe + điện/nước/Internet)
         invs_1501 = Invoice.query.filter_by(apartment_id=apartments["1501"].id, billing_period_id=bp_11.id).all()
         total_1501 = sum(i.amount_due for i in invs_1501)
         pay1 = Payment(
@@ -310,10 +427,10 @@ def seed(reset: bool = False) -> None:
             users["admin"].id,
             "SEED_DATABASE",
             "system",
-            reason="Khởi tạo dữ liệu mẫu hệ thống BlueMoon v1.0",
+            reason="Khởi tạo dữ liệu mẫu [DEMO] hệ thống BlueMoon v2.0",
         )
         db.session.commit()
-        print("Đã nạp dữ liệu mẫu BlueMoon v1.0 thành công!")
+        print("Đã nạp dữ liệu mẫu [DEMO] BlueMoon v2.0 thành công!")
         print("Tài khoản mẫu (mật khẩu chung: BlueMoon@2026): admin, ketoan, thuquy, canbo")
 
 

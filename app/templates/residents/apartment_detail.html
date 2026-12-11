@@ -245,6 +245,51 @@
   </div>
 </div>
 
+<div class="bm-card mt-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+    <h5 class="fw-bold mb-0">4. Phương tiện gửi xe đăng ký của hộ ({{ vehicles|length }})</h5>
+    <a href="{{ url_for('residents.vehicles', apt_id=apt.id) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
+      <i class="bi bi-car-front"></i> {{ 'Quản lý phương tiện hộ này' if can_manage else 'Xem danh sách phương tiện' }}
+    </a>
+  </div>
+  <div class="table-responsive">
+    <table class="table bm-table">
+      <thead>
+        <tr>
+          <th>Loại xe</th>
+          <th>Biển số</th>
+          <th>Nhãn hiệu / Màu</th>
+          <th>Ngày đăng ký</th>
+          <th>Trạng thái</th>
+          <th>Ghi chú</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in vehicles %}
+        <tr>
+          <td>
+            <span class="bm-badge {{ 'bm-badge-blue' if v.vehicle_type == 'MOTORBIKE' else 'bm-badge-purple' }}">
+              {{ v.vehicle_type_label }}
+            </span>
+          </td>
+          <td class="fw-bold font-monospace">{{ v.license_plate }}</td>
+          <td class="text-muted">{{ v.brand_color or '—' }}</td>
+          <td>{{ v.registered_date|date_vn }}{% if v.deactivated_date %} → {{ v.deactivated_date|date_vn }}{% endif %}</td>
+          <td>
+            <span class="bm-badge {{ 'bm-badge-green' if v.status == 'ACTIVE' else 'bm-badge-gray' }}">
+              {{ v.status_display }}
+            </span>
+          </td>
+          <td class="small text-muted">{{ v.note or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-muted py-3">Hộ chưa đăng ký phương tiện gửi xe.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
 {% if can_manage %}
 <div class="modal fade" id="transferModal" tabindex="-1">
   <div class="modal-dialog">

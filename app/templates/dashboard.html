@@ -50,6 +50,27 @@
   </div>
 </div>
 
+<div class="bm-card mb-4 py-3">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 small">
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <span class="fw-semibold text-primary"><i class="bi bi-stars me-1"></i>Phân hệ mở rộng v2.0:</span>
+      <span><i class="bi bi-bicycle me-1 text-primary"></i>Xe máy đang gửi: <strong>{{ active_motorbikes }}</strong></span>
+      <span><i class="bi bi-car-front me-1 text-success"></i>Ô tô đang gửi: <strong>{{ active_cars }}</strong></span>
+      {% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
+      <span><i class="bi bi-lightning-charge me-1 text-warning"></i>Hóa đơn Điện/Nước/Net chưa nộp đủ: <strong>{{ unpaid_utilities_count }}</strong></span>
+      {% endif %}
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      {% if current_user.role in ('ADMIN', 'STAFF', 'ACCOUNTANT') %}
+      <a href="{{ url_for('residents.vehicles') }}" class="bm-pill-btn bm-pill-blue py-1 px-2">Quản lý Phương tiện</a>
+      {% endif %}
+      {% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
+      <a href="{{ url_for('fees.utilities') }}" class="bm-pill-btn bm-pill-purple py-1 px-2">Hóa đơn Tiện ích</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
 <div class="row g-3">
   {% if expiring_temps %}
   <div class="col-12 col-lg-5">

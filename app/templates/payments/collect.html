@@ -90,12 +90,17 @@
         <div class="tab-content">
           <div class="tab-pane fade show active" id="tabMandatory">
             {% if unpaid_invoices %}
+              <div class="d-flex flex-wrap gap-2 mb-3 small">
+                <span class="bm-badge bm-badge-gray">Phí căn hộ: {{ debt_breakdown.standard|vnd }}</span>
+                <span class="bm-badge bm-badge-blue">Phí gửi xe: {{ debt_breakdown.parking|vnd }}</span>
+                <span class="bm-badge bm-badge-purple">Điện/Nước/Internet: {{ debt_breakdown.utility|vnd }}</span>
+              </div>
               <div class="table-responsive mb-3">
                 <table class="table bm-table">
                   <thead>
                     <tr>
                       <th>Kỳ thu</th>
-                      <th>Khoản thu</th>
+                      <th>Khoản thu / Chi tiết</th>
                       <th class="text-end">Phải thu</th>
                       <th class="text-end">Đã nộp</th>
                       <th class="text-end">Còn thiếu</th>
@@ -105,7 +110,19 @@
                     {% for inv in unpaid_invoices %}
                     <tr>
                       <td class="fw-semibold">{{ inv.billing_period.period_month|period_vn }}</td>
-                      <td>{{ inv.fee_type.name }}</td>
+                      <td>
+                        <div class="fw-medium">
+                          {{ inv.fee_type.name }}
+                          {% if inv.fee_type.fee_category == 'PARKING' %}
+                            <span class="bm-badge bm-badge-blue ms-1">Gửi xe</span>
+                          {% elif inv.fee_type.fee_category == 'UTILITY' %}
+                            <span class="bm-badge bm-badge-purple ms-1">Tiện ích</span>
+                          {% endif %}
+                        </div>
+                        {% if inv.description_snapshot %}
+                          <div class="small text-muted">{{ inv.description_snapshot }}</div>
+                        {% endif %}
+                      </td>
                       <td class="text-end">{{ inv.amount_due|vnd }}</td>
                       <td class="text-end text-success">{{ inv.amount_paid|vnd }}</td>
                       <td class="text-end text-danger fw-bold">{{ inv.remaining_amount|vnd }}</td>
@@ -220,14 +237,15 @@
     {% endif %}
 
     <div class="bm-card">
-      <h6 class="fw-bold mb-3">Phiếu thu đã lập gần đây</h6>
+      <h6 class="fw-bold mb-3">Phiếu thu đã lập gần đây (Lịch sử giao dịch)</h6>
       <div class="table-responsive">
         <table class="table bm-table">
           <thead>
             <tr>
               <th>Số phiếu</th>
               <th>Căn hộ / Người nộp</th>
-              <th class="text-end">Số tiền</th>
+              <th>Chi tiết các khoản, kỳ &amp; số tiền</th>
+              <th class="text-end">Tổng tiền</th>
               <th>Trạng thái</th>
               <th class="text-end">Phiếu thu</th>
             </tr>
@@ -235,9 +253,25 @@
           <tbody>
             {% for p in recent_payments %}
             <tr>
-              <td class="fw-semibold">{{ p.receipt_no }}</td>
+              <td class="fw-semibold text-nowrap">
+                <div>{{ p.receipt_no }}</div>
+                <div class="small text-muted">{{ p.paid_at|datetime_vn }}</div>
+              </td>
               <td>{{ p.apartment.code }} · {{ p.payer_name or p.apartment.current_owner_name }}</td>
-              <td class="text-end fw-bold">{{ p.total_amount|vnd }}</td>
+              <td class="small">
+                {% for a in p.allocations.all() %}
+                  <div>
+                    {% if a.invoice %}
+                      <strong>{{ a.invoice.fee_type.name }}</strong>
+                      ({{ a.invoice.billing_period.period_month|period_vn }}):
+                      {{ a.allocated_amount|vnd }}
+                    {% elif a.campaign %}
+                      <strong>{{ a.campaign.name }}</strong> (Tự nguyện): {{ a.allocated_amount|vnd }}
+                    {% endif %}
+                  </div>
+                {% endfor %}
+              </td>
+              <td class="text-end fw-bold text-nowrap">{{ p.total_amount|vnd }}</td>
               <td>
                 {% if p.is_adjusted %}
                   <span class="bm-badge bm-badge-amber">ĐÃ ĐIỀU CHỈNH</span>
@@ -245,12 +279,14 @@
                   <span class="bm-badge bm-badge-green">Hợp lệ</span>
                 {% endif %}
               </td>
-              <td class="text-end">
+              <td class="text-end text-nowrap">
                 <a href="{{ url_for('payments.receipt', payment_id=p.id, reprint=1) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
                   <i class="bi bi-printer"></i> In bản sao
                 </a>
               </td>
             </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-center text-muted py-3">Chưa có giao dịch nào.</td></tr>
             {% endfor %}
           </tbody>
         </table>

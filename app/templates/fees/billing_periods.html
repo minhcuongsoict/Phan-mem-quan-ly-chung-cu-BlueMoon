@@ -5,12 +5,17 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
   <div>
     <h1 class="bm-page-title">Phát hành Kỳ thu tháng & Thông báo phí (SCR-07)</h1>
-    <div class="bm-page-subtitle">Tự động tính diện tích m² × đơn giá hiệu lực và chụp cứng (snapshot) công nợ kỳ đó</div>
+    <div class="bm-page-subtitle">Tự động tính phí m²/cố định + phí gửi xe (70k/1,2tr snapshot) + gộp hóa đơn Điện/Nước/Internet vào bảng kê hộ</div>
   </div>
   {% if can_edit_fees %}
-  <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addPeriodModal">
-    <i class="bi bi-plus-lg"></i> Phát hành kỳ thu mới
-  </button>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('fees.utilities') }}" class="bm-pill-btn bm-pill-purple">
+      <i class="bi bi-lightning-charge"></i> Nhập HĐ Điện/Nước/Internet
+    </a>
+    <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addPeriodModal">
+      <i class="bi bi-plus-lg"></i> Phát hành kỳ thu mới
+    </button>
+  </div>
   {% else %}
   <span class="bm-badge bm-badge-blue">Chế độ giám sát (Chỉ đọc)</span>
   {% endif %}
@@ -23,10 +28,12 @@
         <tr>
           <th>Kỳ thu</th>
           <th>Hạn nộp</th>
-          <th>Số hộ / Khoản thu</th>
+          <th>Số hộ / Dòng phí</th>
+          <th class="text-end">Phí căn hộ</th>
+          <th class="text-end">Phí gửi xe</th>
+          <th class="text-end">Điện/Nước/Net</th>
           <th class="text-end">Tổng phải thu</th>
-          <th class="text-end">Đã thu</th>
-          <th class="text-end">Còn nợ</th>
+          <th class="text-end">Đã thu / Còn nợ</th>
           <th class="text-end">Biểu mẫu & Báo cáo</th>
         </tr>
       </thead>
@@ -35,11 +42,16 @@
         <tr>
           <td class="fw-bold">{{ row.period.period_month|period_vn }}</td>
           <td>{{ row.period.due_date|date_vn }}</td>
-          <td>{{ row.apt_count }} hộ ({{ row.invoice_count }} khoản)</td>
-          <td class="text-end fw-semibold">{{ row.total_due|vnd }}</td>
-          <td class="text-end text-success fw-semibold">{{ row.total_paid|vnd }}</td>
-          <td class="text-end text-danger fw-semibold">{{ row.remaining|vnd }}</td>
+          <td>{{ row.apt_count }} hộ ({{ row.invoice_count }} dòng)</td>
+          <td class="text-end">{{ row.standard_due|vnd }}</td>
+          <td class="text-end">{{ row.parking_due|vnd }}</td>
+          <td class="text-end">{{ row.utility_due|vnd }}</td>
+          <td class="text-end fw-bold">{{ row.total_due|vnd }}</td>
           <td class="text-end">
+            <div class="text-success fw-semibold">{{ row.total_paid|vnd }}</div>
+            <div class="small text-danger">Nợ: {{ row.remaining|vnd }}</div>
+          </td>
+          <td class="text-end text-nowrap">
             <a href="{{ url_for('fees.fee_notices', period_id=row.period.id) }}" class="bm-pill-btn bm-pill-mint py-1 px-2 me-1">
               <i class="bi bi-printer"></i> Thông báo phí (Mẫu 01)
             </a>
@@ -49,7 +61,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="text-center text-muted py-4">Chưa có kỳ thu nào.</td></tr>
+        <tr><td colspan="9" class="text-center text-muted py-4">Chưa có kỳ thu nào.</td></tr>
         {% endfor %}
       </tbody>
     </table>

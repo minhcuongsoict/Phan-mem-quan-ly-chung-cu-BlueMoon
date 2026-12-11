@@ -31,14 +31,29 @@
       </div>
 
       {% if ft.is_mandatory %}
-      <div class="border rounded-3 p-3 mb-3 bg-light">
-        {% for ut_code, ut_label in unit_types.items() %}
-        <div class="d-flex justify-content-between py-1 small">
-          <span class="text-muted">{{ ut_label }}:</span>
-          <strong>{{ latest_prices[ft.id][ut_code]|vnd }}</strong>
+        {% if ft.calc_method == 'PER_VEHICLE' %}
+        <div class="border rounded-3 p-3 mb-3 bg-light">
+          <div class="d-flex justify-content-between py-1 small">
+            <span class="text-muted">Đơn giá áp dụng chung:</span>
+            <strong class="text-primary">{{ latest_prices[ft.id]['ALL']|vnd }} / xe / tháng</strong>
+          </div>
+          <div class="small text-muted mt-1">Tự động nhân theo số xe còn hiệu lực trong kỳ và đóng băng snapshot khi phát hành.</div>
         </div>
-        {% endfor %}
-      </div>
+        {% elif ft.calc_method == 'UTILITY_BILL' %}
+        <div class="border rounded-3 p-3 mb-3 bg-light small text-muted">
+          Thu hộ theo số tiền thực tế trên thông báo nhà cung cấp. Quản lý chi tiết tại mục
+          <a href="{{ url_for('fees.utilities') }}" class="fw-semibold text-decoration-none">Hóa đơn Điện · Nước · Internet</a>.
+        </div>
+        {% else %}
+        <div class="border rounded-3 p-3 mb-3 bg-light">
+          {% for ut_code, ut_label in unit_types.items() %}
+          <div class="d-flex justify-content-between py-1 small">
+            <span class="text-muted">{{ ut_label }}:</span>
+            <strong>{{ latest_prices[ft.id][ut_code]|vnd }}</strong>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
       {% else %}
       <div class="border rounded-3 p-3 mb-3 bg-light small text-muted">
         Khoản đóng góp tự nguyện tùy tâm, không áp đơn giá cố định và không sinh công nợ.
@@ -46,7 +61,7 @@
       {% endif %}
 
       <div class="mt-auto d-flex flex-column gap-2">
-        {% if ft.is_mandatory %}
+        {% if ft.is_mandatory and ft.calc_method != 'UTILITY_BILL' %}
         <div class="d-flex gap-2">
           {% if can_edit_fees %}
           <button class="bm-pill-btn bm-pill-blue flex-fill" data-bs-toggle="modal" data-bs-target="#priceModal{{ ft.id }}">
@@ -69,7 +84,7 @@
               {{ 'Đóng khoản thu' if ft.status == 'ACTIVE' else 'Mở lại khoản thu' }}
             </button>
           </form>
-          {% if not ft.has_transactions %}
+          {% if not ft.has_transactions and not ft.is_system_v2 %}
           <form method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="delete_type">
@@ -85,7 +100,7 @@
     </div>
   </div>
 
-  {% if ft.is_mandatory %}
+  {% if ft.is_mandatory and ft.calc_method != 'UTILITY_BILL' %}
   {% if can_edit_fees %}
   <div class="modal fade" id="priceModal{{ ft.id }}" tabindex="-1">
     <div class="modal-dialog">
@@ -98,6 +113,12 @@
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
+          {% if ft.calc_method == 'PER_VEHICLE' %}
+          <input type="hidden" name="unit_type" value="ALL">
+          <div class="alert alert-light border small py-2 mb-3">
+            Đơn giá gửi xe áp dụng thống nhất toàn tòa nhà và chỉ có hiệu lực từ kỳ chưa phát hành (không làm thay đổi các kỳ cũ).
+          </div>
+          {% else %}
           <div class="mb-3">
             <label class="form-label fw-medium">Áp dụng cho loại căn</label>
             <select name="unit_type" class="form-select">
@@ -107,6 +128,7 @@
               {% endfor %}
             </select>
           </div>
+          {% endif %}
           <div class="mb-3">
             <label class="form-label fw-medium">Đơn giá mới (VNĐ &gt; 0)</label>
             <input type="number" name="unit_price" class="form-control" min="1" required>

@@ -1,4 +1,4 @@
-"""Khởi tạo ứng dụng Flask BlueMoon v1.0 (tích hợp CSRFProtect & Flask-Migrate)."""
+"""Khởi tạo ứng dụng Flask BlueMoon v2.0 (tích hợp CSRFProtect & Flask-Migrate)."""
 
 from datetime import date
 from flask import Flask, jsonify, render_template
@@ -22,6 +22,10 @@ from app.models import (
     Resident,
     STATUS_ACTIVE,
     TempResidence,
+    UtilityBill,
+    VEHICLE_CAR,
+    VEHICLE_MOTORBIKE,
+    Vehicle,
     db,
 )
 from app.utils import (
@@ -100,6 +104,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         ]
         recent_payments = Payment.query.order_by(Payment.paid_at.desc()).limit(6).all()
         active_campaigns = Campaign.currently_open()
+        active_motorbikes = Vehicle.query.filter_by(status=STATUS_ACTIVE, vehicle_type=VEHICLE_MOTORBIKE).count()
+        active_cars = Vehicle.query.filter_by(status=STATUS_ACTIVE, vehicle_type=VEHICLE_CAR).count()
+        unpaid_utilities_count = UtilityBill.query.filter(UtilityBill.status.in_([INV_UNPAID, INV_PARTIAL])).count()
 
         return render_template(
             "dashboard.html",
@@ -114,6 +121,9 @@ def create_app(test_config: dict | None = None) -> Flask:
             expiring_temps=expiring_temps,
             recent_payments=recent_payments,
             active_campaigns=active_campaigns,
+            active_motorbikes=active_motorbikes,
+            active_cars=active_cars,
+            unpaid_utilities_count=unpaid_utilities_count,
         )
 
     @app.route("/health")

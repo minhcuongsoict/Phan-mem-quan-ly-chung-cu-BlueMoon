@@ -17,6 +17,7 @@ from app.models import (
     APT_OCCUPIED,
     APT_VACANT,
     Apartment,
+    DEFAULT_PARKING_PRICES,
     OwnerHistory,
     REGISTERED_RES_STATUSES,
     RES_DECEASED,
@@ -32,13 +33,18 @@ from app.models import (
     Resident,
     STATUS_ACTIVE,
     STATUS_ENDED,
+    STATUS_INACTIVE,
     TempResidence,
     UNIT_APARTMENT,
     UNIT_TYPE_LABELS,
+    VEHICLE_CAR,
+    VEHICLE_MOTORBIKE,
+    VEHICLE_TYPE_LABELS,
+    Vehicle,
     db,
 )
 from app.modules.residents import residents_bp
-from app.utils import build_excel_bytes, log_audit, parse_date, parse_float, parse_int, strip_accents
+from app.utils import build_excel_bytes, log_audit, normalize_plate, parse_date, parse_float, parse_int, strip_accents
 
 ACTIVE_RES_STATUSES = (RES_PERMANENT, RES_TEMP_RESIDENCE, RES_TEMP_ABSENCE)
 
@@ -149,6 +155,8 @@ def apartments():
                 )
             elif apt.residents.count() > 0:
                 flash(f"Không thể xóa căn hộ {apt.code} vì đang có hồ sơ lịch sử nhân khẩu.", "danger")
+            elif apt.vehicles.count() > 0:
+                flash(f"Không thể xóa căn hộ {apt.code} vì đang có dữ liệu phương tiện đăng ký.", "danger")
             else:
                 code = apt.code
                 OwnerHistory.query.filter_by(apartment_id=apt.id).delete()
@@ -684,6 +692,7 @@ def apartment_detail(apt_id: int):
         .order_by(ResidenceChange.effective_date.desc(), ResidenceChange.id.desc())
         .all()
     )
+    vehicles = apt.vehicles.order_by(Vehicle.status.asc(), Vehicle.vehicle_type.asc(), Vehicle.license_plate.asc()).all()
     return render_template(
         "residents/apartment_detail.html",
         apt=apt,
@@ -691,6 +700,7 @@ def apartment_detail(apt_id: int):
         active_members=active_members,
         histories=histories,
         change_logs=change_logs,
+        vehicles=vehicles,
         today_iso=date.today().isoformat(),
         can_manage=can_manage,
     )
@@ -798,5 +808,239 @@ def temp_residences():
         records=records,
         apartments=apts,
         all_residents=all_residents,
+        can_manage=can_manage,
+    )
+
+
+@residents_bp.route("/vehicles", methods=["GET", "POST"])
+@role_required(ROLE_ADMIN, ROLE_STAFF, ROLE_ACCOUNTANT)
+def vehicles():
+    """Quản lý phương tiện gửi xe theo hộ (v2.0).
+
+    - Quản lý Cư dân (ROLE_STAFF): Thêm, cập nhật, ngừng sử dụng / kích hoạt lại phương tiện.
+    - Trưởng BQT (ROLE_ADMIN) & Kế toán (ROLE_ACCOUNTANT): Chỉ xem đối soát.
+    - Thủ quỹ (ROLE_TREASURER): Bị chặn (403).
+    """
+    user = get_current_user()
+    can_manage = user.role == ROLE_STAFF
+
+    if request.method == "POST":
+        if not can_manage:
+            log_audit(
+                user.id,
+                "ACCESS_DENIED",
+                "vehicles",
+                reason="Chỉ Quản lý Cư dân được thêm/sửa/ngừng phương tiện gửi xe",
+            )
+            db.session.commit()
+            abort(403)
+
+        action = request.form.get("action", "")
+        next_apt_id = parse_int(request.form.get("return_apt_id"))
+        redirect_target = (
+            url_for("residents.apartment_detail", apt_id=next_apt_id)
+            if next_apt_id
+            else url_for("residents.vehicles")
+        )
+
+        if action == "create":
+            apt_id = parse_int(request.form.get("apartment_id"), 0)
+            vtype = request.form.get("vehicle_type", "").strip().upper()
+            plate = normalize_plate(request.form.get("license_plate"))
+            brand_color = request.form.get("brand_color", "").strip()
+            reg_date = parse_date(request.form.get("registered_date"), date.today())
+            note = request.form.get("note", "").strip()
+
+            apt = db.session.get(Apartment, apt_id) if apt_id else None
+            if not apt:
+                flash("Vui lòng chọn căn hộ hợp lệ.", "danger")
+            elif vtype not in VEHICLE_TYPE_LABELS:
+                flash("Loại phương tiện không hợp lệ (chỉ chấp nhận Xe máy hoặc Ô tô).", "danger")
+            elif not plate or len(plate) < 4:
+                flash("Biển số xe là bắt buộc và tối thiểu 4 ký tự.", "danger")
+            elif reg_date is None:
+                flash("Ngày đăng ký không đúng định dạng.", "danger")
+            elif Vehicle.query.filter_by(license_plate=plate, status=STATUS_ACTIVE).first():
+                flash(f"Biển số '{plate}' đang được đăng ký hoạt động cho một phương tiện khác.", "danger")
+            else:
+                veh = Vehicle(
+                    apartment_id=apt.id,
+                    vehicle_type=vtype,
+                    license_plate=plate,
+                    brand_color=brand_color,
+                    status=STATUS_ACTIVE,
+                    registered_date=reg_date,
+                    note=note,
+                    recorded_by=user.id,
+                )
+                db.session.add(veh)
+                db.session.flush()
+                log_audit(
+                    user.id,
+                    "CREATE_VEHICLE",
+                    "vehicles",
+                    veh.id,
+                    new_value=f"{apt.code} · {VEHICLE_TYPE_LABELS[vtype]} · {plate} (từ {reg_date})",
+                    reason=note,
+                )
+                db.session.commit()
+                flash(f"Đã đăng ký {VEHICLE_TYPE_LABELS[vtype]} biển số {plate} cho căn {apt.code}.", "success")
+
+        elif action == "edit":
+            veh_id = parse_int(request.form.get("vehicle_id"), 0)
+            veh = db.get_or_404(Vehicle, veh_id)
+            apt_id = parse_int(request.form.get("apartment_id"), veh.apartment_id)
+            vtype = request.form.get("vehicle_type", veh.vehicle_type).strip().upper()
+            plate = normalize_plate(request.form.get("license_plate"))
+            brand_color = request.form.get("brand_color", "").strip()
+            reg_date = parse_date(request.form.get("registered_date"), veh.registered_date)
+            note = request.form.get("note", "").strip()
+
+            apt = db.session.get(Apartment, apt_id) if apt_id else None
+            dup_active = (
+                Vehicle.query.filter(
+                    Vehicle.license_plate == plate,
+                    Vehicle.status == STATUS_ACTIVE,
+                    Vehicle.id != veh.id,
+                ).first()
+                if (plate and veh.status == STATUS_ACTIVE)
+                else None
+            )
+            if not apt:
+                flash("Căn hộ sở hữu không hợp lệ.", "danger")
+            elif vtype not in VEHICLE_TYPE_LABELS:
+                flash("Loại phương tiện không hợp lệ.", "danger")
+            elif not plate or len(plate) < 4:
+                flash("Biển số xe không hợp lệ.", "danger")
+            elif reg_date is None:
+                flash("Ngày đăng ký không đúng định dạng.", "danger")
+            elif veh.deactivated_date and reg_date > veh.deactivated_date:
+                flash("Ngày đăng ký không được lớn hơn ngày ngừng sử dụng.", "danger")
+            elif dup_active:
+                flash(f"Biển số '{plate}' đã tồn tại trên phương tiện đang hoạt động khác.", "danger")
+            else:
+                old_val = f"{veh.apartment.code} · {veh.vehicle_type_label} · {veh.license_plate}"
+                veh.apartment_id = apt.id
+                veh.vehicle_type = vtype
+                veh.license_plate = plate
+                veh.brand_color = brand_color
+                veh.registered_date = reg_date
+                veh.note = note
+                new_val = f"{apt.code} · {VEHICLE_TYPE_LABELS[vtype]} · {plate}"
+                log_audit(
+                    user.id,
+                    "UPDATE_VEHICLE",
+                    "vehicles",
+                    veh.id,
+                    old_value=old_val,
+                    new_value=new_val,
+                    reason=note or "Cập nhật thông tin phương tiện",
+                )
+                db.session.commit()
+                flash(f"Đã cập nhật phương tiện {plate}.", "success")
+
+        elif action == "deactivate":
+            veh_id = parse_int(request.form.get("vehicle_id"), 0)
+            veh = db.get_or_404(Vehicle, veh_id)
+            deact_date = parse_date(request.form.get("deactivated_date"), date.today())
+            reason = request.form.get("reason", "").strip() or "Ngừng gửi xe"
+
+            if veh.status != STATUS_ACTIVE:
+                flash("Phương tiện này đã ở trạng thái ngừng sử dụng.", "info")
+            elif deact_date is None:
+                flash("Ngày ngừng sử dụng không hợp lệ.", "danger")
+            elif deact_date < veh.registered_date:
+                flash("Ngày ngừng sử dụng không được nhỏ hơn ngày đăng ký.", "danger")
+            else:
+                veh.status = STATUS_INACTIVE
+                veh.deactivated_date = deact_date
+                veh.note = reason if not veh.note else f"{veh.note} | {reason}"
+                log_audit(
+                    user.id,
+                    "DEACTIVATE_VEHICLE",
+                    "vehicles",
+                    veh.id,
+                    old_value=f"{veh.apartment.code} · {veh.license_plate} (ACTIVE)",
+                    new_value=f"{veh.apartment.code} · {veh.license_plate} (INACTIVE từ {deact_date})",
+                    reason=reason,
+                )
+                db.session.commit()
+                flash(f"Đã ngừng sử dụng phương tiện {veh.license_plate} (kỳ đã phát hành giữ nguyên).", "success")
+
+        elif action == "reactivate":
+            veh_id = parse_int(request.form.get("vehicle_id"), 0)
+            veh = db.get_or_404(Vehicle, veh_id)
+            dup_active = Vehicle.query.filter(
+                Vehicle.license_plate == veh.license_plate,
+                Vehicle.status == STATUS_ACTIVE,
+                Vehicle.id != veh.id,
+            ).first()
+            if veh.status == STATUS_ACTIVE:
+                flash("Phương tiện đang ở trạng thái sử dụng.", "info")
+            elif dup_active:
+                flash(f"Không thể kích hoạt lại: biển số '{veh.license_plate}' đang thuộc phương tiện hoạt động khác.", "danger")
+            else:
+                veh.status = STATUS_ACTIVE
+                veh.deactivated_date = None
+                log_audit(
+                    user.id,
+                    "REACTIVATE_VEHICLE",
+                    "vehicles",
+                    veh.id,
+                    old_value=STATUS_INACTIVE,
+                    new_value=f"{veh.apartment.code} · {veh.license_plate} (ACTIVE)",
+                    reason="Kích hoạt lại phương tiện",
+                )
+                db.session.commit()
+                flash(f"Đã kích hoạt lại phương tiện {veh.license_plate}.", "success")
+
+        return redirect(redirect_target)
+
+    q = request.args.get("q", "").strip()
+    vtype_filter = request.args.get("vehicle_type", "").strip().upper()
+    status_filter = request.args.get("status", "").strip().upper()
+    apt_filter = parse_int(request.args.get("apt_id"))
+
+    query = Vehicle.query.join(Apartment)
+    if vtype_filter in VEHICLE_TYPE_LABELS:
+        query = query.filter(Vehicle.vehicle_type == vtype_filter)
+    if status_filter in (STATUS_ACTIVE, STATUS_INACTIVE):
+        query = query.filter(Vehicle.status == status_filter)
+    if apt_filter:
+        query = query.filter(Vehicle.apartment_id == apt_filter)
+
+    all_vehicles = query.order_by(Vehicle.status.asc(), Apartment.code.asc(), Vehicle.license_plate.asc()).all()
+    if q:
+        q_clean = strip_accents(q)
+        all_vehicles = [
+            v for v in all_vehicles
+            if q_clean in v.license_plate.lower()
+            or q_clean in v.apartment.code.lower()
+            or q_clean in (v.apartment.owner_name_unsigned or "")
+            or q_clean in strip_accents(v.brand_color or "")
+        ]
+
+    active_all = Vehicle.query.filter_by(status=STATUS_ACTIVE).all()
+    active_motorbikes = sum(1 for v in active_all if v.vehicle_type == VEHICLE_MOTORBIKE)
+    active_cars = sum(1 for v in active_all if v.vehicle_type == VEHICLE_CAR)
+    est_monthly = (
+        active_motorbikes * DEFAULT_PARKING_PRICES[VEHICLE_MOTORBIKE]
+        + active_cars * DEFAULT_PARKING_PRICES[VEHICLE_CAR]
+    )
+
+    apartments_list = Apartment.query.order_by(Apartment.floor.asc(), Apartment.code.asc()).all()
+    return render_template(
+        "residents/vehicles.html",
+        vehicles=all_vehicles,
+        apartments=apartments_list,
+        vehicle_types=VEHICLE_TYPE_LABELS,
+        q=q,
+        vtype_filter=vtype_filter,
+        status_filter=status_filter,
+        apt_filter=apt_filter,
+        active_motorbikes=active_motorbikes,
+        active_cars=active_cars,
+        est_monthly=est_monthly,
+        today_iso=date.today().isoformat(),
         can_manage=can_manage,
     )

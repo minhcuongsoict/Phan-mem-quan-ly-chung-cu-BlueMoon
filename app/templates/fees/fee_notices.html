@@ -76,10 +76,21 @@
       {% for inv in n.current_invoices %}
       <tr>
         <td>{{ loop.index + 1 }}</td>
-        <td>{{ inv.fee_type.name }} ({{ period.period_month }})</td>
+        <td>
+          <span class="fw-medium">{{ inv.fee_type.name }}</span> ({{ period.period_month }})
+          {% if inv.fee_type.fee_category == 'PARKING' %}
+            <span class="bm-badge bm-badge-blue ms-1">Gửi xe</span>
+          {% elif inv.fee_type.fee_category == 'UTILITY' %}
+            <span class="bm-badge bm-badge-purple ms-1">Thu hộ tiện ích</span>
+          {% endif %}
+        </td>
         <td class="small text-muted">
           {% if inv.fee_type.calc_method == 'PER_M2' %}
             {{ inv.area_snapshot }} m² × {{ inv.unit_price_snapshot|vnd }}/m²
+          {% elif inv.fee_type.calc_method == 'PER_VEHICLE' %}
+            {{ inv.description_snapshot or (inv.quantity_snapshot ~ ' xe × ' ~ (inv.unit_price_snapshot|vnd) ~ '/xe/tháng') }}
+          {% elif inv.fee_type.calc_method == 'UTILITY_BILL' %}
+            {{ inv.description_snapshot or (inv.utility_bill.bill_ref if inv.utility_bill else 'Theo thông báo nhà cung cấp') }}
           {% else %}
             Mức cố định theo hộ
           {% endif %}
@@ -89,6 +100,15 @@
       {% endfor %}
     </tbody>
     <tfoot>
+      <tr class="table-light small">
+        <td colspan="4" class="text-end text-muted">
+          Tổng hợp kỳ {{ period.period_month }}:
+          Phí căn hộ <strong>{{ n.standard_due|vnd }}</strong> ·
+          Phí gửi xe <strong>{{ n.parking_due|vnd }}</strong> ·
+          Điện/Nước/Internet <strong>{{ n.utility_due|vnd }}</strong> ·
+          Nợ kỳ trước <strong>{{ n.prior_debt|vnd }}</strong>
+        </td>
+      </tr>
       <tr>
         <th colspan="3" class="text-end">Tổng số tiền bắt buộc phải nộp (hạn {{ period.due_date|date_vn }}):</th>
         <th class="text-end fs-5 text-danger">{{ n.grand_total|vnd }}</th>

@@ -1,5 +1,6 @@
-"""Mô hình dữ liệu 15 bảng cốt lõi & Trigger bảo toàn dữ liệu cho Hệ thống BlueMoon v1.0."""
+"""Mô hình dữ liệu 17 bảng cốt lõi & Trigger bảo toàn dữ liệu cho Hệ thống BlueMoon v2.0."""
 
+import calendar
 from datetime import date, datetime, timezone
 import bcrypt
 from flask_sqlalchemy import SQLAlchemy
@@ -66,10 +67,56 @@ REGISTERED_RES_STATUSES = (RES_PERMANENT, RES_TEMP_RESIDENCE)
 CALC_PER_M2 = "PER_M2"
 CALC_FIXED = "FIXED"
 CALC_VOLUNTARY = "VOLUNTARY"
+CALC_PER_VEHICLE = "PER_VEHICLE"
+CALC_UTILITY_BILL = "UTILITY_BILL"
 
 STATUS_ACTIVE = "ACTIVE"
+STATUS_INACTIVE = "INACTIVE"
 STATUS_CLOSED = "CLOSED"
 STATUS_ENDED = "ENDED"
+
+VEHICLE_MOTORBIKE = "MOTORBIKE"
+VEHICLE_CAR = "CAR"
+
+VEHICLE_TYPE_LABELS = {
+    VEHICLE_MOTORBIKE: "Xe máy",
+    VEHICLE_CAR: "Ô tô",
+}
+
+DEFAULT_PARKING_PRICES = {
+    VEHICLE_MOTORBIKE: 70_000,
+    VEHICLE_CAR: 1_200_000,
+}
+
+UTIL_ELECTRICITY = "ELECTRICITY"
+UTIL_WATER = "WATER"
+UTIL_INTERNET = "INTERNET"
+
+UTILITY_SERVICE_LABELS = {
+    UTIL_ELECTRICITY: "Tiền điện",
+    UTIL_WATER: "Tiền nước",
+    UTIL_INTERNET: "Tiền Internet",
+}
+
+FEE_CODE_PARKING_MOTORBIKE = "PARKING_MOTORBIKE"
+FEE_CODE_PARKING_CAR = "PARKING_CAR"
+FEE_CODE_UTIL_ELECTRICITY = "UTILITY_ELECTRICITY"
+FEE_CODE_UTIL_WATER = "UTILITY_WATER"
+FEE_CODE_UTIL_INTERNET = "UTILITY_INTERNET"
+
+PARKING_FEE_CODES = {
+    VEHICLE_MOTORBIKE: FEE_CODE_PARKING_MOTORBIKE,
+    VEHICLE_CAR: FEE_CODE_PARKING_CAR,
+}
+
+UTILITY_FEE_CODES = {
+    UTIL_ELECTRICITY: FEE_CODE_UTIL_ELECTRICITY,
+    UTIL_WATER: FEE_CODE_UTIL_WATER,
+    UTIL_INTERNET: FEE_CODE_UTIL_INTERNET,
+}
+
+SYSTEM_V2_FEE_CODES = frozenset(list(PARKING_FEE_CODES.values()) + list(UTILITY_FEE_CODES.values()))
+PARKING_UNIT_ALL = "ALL"
 
 INV_UNPAID = "UNPAID"
 INV_PARTIAL = "PARTIAL"
@@ -89,9 +136,18 @@ STATUS_LABELS = {
     CALC_PER_M2: "Theo diện tích (m²)",
     CALC_FIXED: "Cố định theo hộ",
     CALC_VOLUNTARY: "Tự nguyện (tùy tâm)",
+    CALC_PER_VEHICLE: "Theo số phương tiện",
+    CALC_UTILITY_BILL: "Theo hóa đơn nhà cung cấp",
     STATUS_ACTIVE: "Đang mở",
+    STATUS_INACTIVE: "Ngừng sử dụng",
     STATUS_CLOSED: "Đã đóng",
     STATUS_ENDED: "Hết hiệu lực",
+    VEHICLE_MOTORBIKE: "Xe máy",
+    VEHICLE_CAR: "Ô tô",
+    UTIL_ELECTRICITY: "Tiền điện",
+    UTIL_WATER: "Tiền nước",
+    UTIL_INTERNET: "Tiền Internet",
+    PARKING_UNIT_ALL: "Tất cả loại căn",
     INV_UNPAID: "Chưa nộp",
     INV_PARTIAL: "Nộp một phần",
     INV_PAID: "Đã nộp đủ",
@@ -164,6 +220,8 @@ class Apartment(db.Model):
         "OwnerHistory", backref="apartment", lazy="dynamic", order_by="OwnerHistory.start_date.desc(), OwnerHistory.id.desc()"
     )
     residents = db.relationship("Resident", backref="apartment", lazy="dynamic")
+    vehicles = db.relationship("Vehicle", backref="apartment", lazy="dynamic")
+    utility_bills = db.relationship("UtilityBill", backref="apartment", lazy="dynamic")
     invoices = db.relationship("Invoice", backref="apartment", lazy="dynamic")
     payments = db.relationship("Payment", backref="apartment", lazy="dynamic")
 
@@ -174,13 +232,21 @@ class Apartment(db.Model):
         ).count()
 
     @property
+    def active_vehicle_count(self) -> int:
+        return self.vehicles.filter_by(status=STATUS_ACTIVE).count()
+
+    @property
     def total_debt(self) -> int:
         rows = self.invoices.filter(Invoice.status.in_([INV_UNPAID, INV_PARTIAL])).all()
         return sum(max(0, inv.amount_due - inv.amount_paid) for inv in rows)
 
     @property
     def has_transactions(self) -> bool:
-        return self.invoices.first() is not None or self.payments.first() is not None
+        return (
+            self.invoices.first() is not None
+            or self.payments.first() is not None
+            or self.utility_bills.first() is not None
+        )
 
 
 class OwnerHistory(db.Model):
@@ -296,6 +362,7 @@ class FeeType(db.Model):
     __tablename__ = "fee_types"
 
     id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(40), unique=True, nullable=True, index=True)
     name = db.Column(db.String(120), unique=True, nullable=False)
     is_mandatory = db.Column(db.Boolean, nullable=False, default=True)
     calc_method = db.Column(db.String(20), nullable=False, default=CALC_PER_M2)
@@ -311,6 +378,18 @@ class FeeType(db.Model):
     @property
     def has_transactions(self) -> bool:
         return Invoice.query.filter_by(fee_type_id=self.id).first() is not None
+
+    @property
+    def is_system_v2(self) -> bool:
+        return bool(self.code and self.code in SYSTEM_V2_FEE_CODES)
+
+    @property
+    def fee_category(self) -> str:
+        if self.calc_method == CALC_PER_VEHICLE or self.code in PARKING_FEE_CODES.values():
+            return "PARKING"
+        if self.calc_method == CALC_UTILITY_BILL or self.code in UTILITY_FEE_CODES.values():
+            return "UTILITY"
+        return "STANDARD"
 
 
 class FeePrice(db.Model):
@@ -369,6 +448,86 @@ class Campaign(db.Model):
 
 
 # ==============================================================================
+# 3B. PHƯƠNG TIỆN GỬI XE & HÓA ĐƠN TIỆN ÍCH v2.0 (Bảng 16..17)
+# ==============================================================================
+
+class Vehicle(db.Model):
+    __tablename__ = "vehicles"
+
+    id = db.Column(db.Integer, primary_key=True)
+    apartment_id = db.Column(db.Integer, db.ForeignKey("apartments.id"), nullable=False, index=True)
+    vehicle_type = db.Column(db.String(20), nullable=False, default=VEHICLE_MOTORBIKE)
+    license_plate = db.Column(db.String(30), nullable=False, index=True)
+    brand_color = db.Column(db.String(100), default="")
+    status = db.Column(db.String(20), nullable=False, default=STATUS_ACTIVE, index=True)
+    registered_date = db.Column(db.Date, nullable=False, default=date.today)
+    deactivated_date = db.Column(db.Date, nullable=True)
+    note = db.Column(db.String(255), default="")
+    recorded_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+    recorder = db.relationship("User")
+
+    @property
+    def vehicle_type_label(self) -> str:
+        return VEHICLE_TYPE_LABELS.get(self.vehicle_type, self.vehicle_type)
+
+    @property
+    def status_display(self) -> str:
+        return "Đang sử dụng" if self.status == STATUS_ACTIVE else "Ngừng sử dụng"
+
+    def is_effective_for_period(self, period_month: str) -> bool:
+        """Xác định phương tiện còn hiệu lực tính phí trong kỳ YYYY-MM hay không."""
+        try:
+            year_s, month_s = period_month.split("-", 1)
+            year, month = int(year_s), int(month_s)
+            last_day = calendar.monthrange(year, month)[1]
+            period_end = date(year, month, last_day)
+        except (ValueError, TypeError):
+            return self.status == STATUS_ACTIVE
+
+        if self.registered_date and self.registered_date > period_end:
+            return False
+        if self.status == STATUS_ACTIVE:
+            return True
+        # Nếu đã ngừng sử dụng ở kỳ sau đó (deactivated_date > period_end) thì vẫn hiệu lực cho kỳ trước đó
+        return bool(self.deactivated_date and self.deactivated_date > period_end)
+
+
+class UtilityBill(db.Model):
+    __tablename__ = "utility_bills"
+    __table_args__ = (
+        db.UniqueConstraint("apartment_id", "service_type", "period_month", name="uq_utility_apt_service_period"),
+        db.UniqueConstraint("service_type", "bill_ref", name="uq_utility_service_ref"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    apartment_id = db.Column(db.Integer, db.ForeignKey("apartments.id"), nullable=False, index=True)
+    billing_period_id = db.Column(db.Integer, db.ForeignKey("billing_periods.id"), nullable=True, index=True)
+    service_type = db.Column(db.String(20), nullable=False, index=True)
+    provider_name = db.Column(db.String(120), default="")
+    bill_ref = db.Column(db.String(80), nullable=False, index=True)
+    period_month = db.Column(db.String(7), nullable=False, index=True)  # YYYY-MM
+    due_date = db.Column(db.Date, nullable=False)
+    amount = db.Column(db.Integer, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default=INV_UNPAID, index=True)
+    note = db.Column(db.String(255), default="")
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    updated_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+    billing_period = db.relationship("BillingPeriod", backref=db.backref("utility_bills", lazy="dynamic"))
+    creator = db.relationship("User", foreign_keys=[created_by])
+    updater = db.relationship("User", foreign_keys=[updated_by])
+
+    @property
+    def service_label(self) -> str:
+        return UTILITY_SERVICE_LABELS.get(self.service_type, self.service_type)
+
+
+# ==============================================================================
 # 4. CÔNG NỢ, GIAO DỊCH, PHÂN BỔ FIFO, ĐIỀU CHỈNH & AUDIT LOG (Bảng 10, 12..15)
 # ==============================================================================
 
@@ -379,14 +538,18 @@ class Invoice(db.Model):
     billing_period_id = db.Column(db.Integer, db.ForeignKey("billing_periods.id"), nullable=False)
     apartment_id = db.Column(db.Integer, db.ForeignKey("apartments.id"), nullable=False)
     fee_type_id = db.Column(db.Integer, db.ForeignKey("fee_types.id"), nullable=False)
+    utility_bill_id = db.Column(db.Integer, db.ForeignKey("utility_bills.id"), nullable=True, unique=True)
     area_snapshot = db.Column(db.Float, nullable=False, default=0.0)
+    quantity_snapshot = db.Column(db.Integer, nullable=False, default=0)
     unit_price_snapshot = db.Column(db.Integer, nullable=False, default=0)
+    description_snapshot = db.Column(db.String(255), nullable=False, default="")
     amount_due = db.Column(db.Integer, nullable=False)
     amount_paid = db.Column(db.Integer, nullable=False, default=0)
     status = db.Column(db.String(20), nullable=False, default=INV_UNPAID)
     version = db.Column(db.Integer, nullable=False, default=1)
 
     fee_type = db.relationship("FeeType")
+    utility_bill = db.relationship("UtilityBill", backref=db.backref("invoice", uselist=False))
 
     @property
     def remaining_amount(self) -> int:
@@ -401,6 +564,8 @@ class Invoice(db.Model):
             self.status = INV_PAID
         else:
             self.status = INV_PARTIAL
+        if self.utility_bill is not None:
+            self.utility_bill.status = self.status
 
 
 class Payment(db.Model):
@@ -469,6 +634,78 @@ class AuditLog(db.Model):
     actor = db.relationship("User")
 
 
+def ensure_v2_fee_types(actor_id: int | None = None) -> dict[str, FeeType]:
+    """Bảo đảm 5 khoản thu hệ thống v2 (gửi xe máy/ô tô + điện/nước/Internet) và đơn giá gửi xe mặc định tồn tại."""
+    specs = [
+        (
+            FEE_CODE_PARKING_MOTORBIKE,
+            "Phí gửi xe máy",
+            CALC_PER_VEHICLE,
+            "Phí gửi xe máy hằng tháng theo phương tiện đăng ký của hộ (mặc định 70.000 đ/xe/tháng).",
+            DEFAULT_PARKING_PRICES[VEHICLE_MOTORBIKE],
+        ),
+        (
+            FEE_CODE_PARKING_CAR,
+            "Phí gửi ô tô",
+            CALC_PER_VEHICLE,
+            "Phí gửi ô tô hằng tháng theo phương tiện đăng ký của hộ (mặc định 1.200.000 đ/xe/tháng).",
+            DEFAULT_PARKING_PRICES[VEHICLE_CAR],
+        ),
+        (
+            FEE_CODE_UTIL_ELECTRICITY,
+            "Tiền điện",
+            CALC_UTILITY_BILL,
+            "Khoản thu hộ tiền điện hằng tháng theo thông báo nhà cung cấp.",
+            None,
+        ),
+        (
+            FEE_CODE_UTIL_WATER,
+            "Tiền nước",
+            CALC_UTILITY_BILL,
+            "Khoản thu hộ tiền nước hằng tháng theo thông báo nhà cung cấp.",
+            None,
+        ),
+        (
+            FEE_CODE_UTIL_INTERNET,
+            "Tiền Internet",
+            CALC_UTILITY_BILL,
+            "Khoản thu hộ cước Internet hằng tháng theo thông báo nhà cung cấp.",
+            None,
+        ),
+    ]
+
+    result: dict[str, FeeType] = {}
+    for code, name, calc_method, description, default_price in specs:
+        ft = FeeType.query.filter_by(code=code).first() or FeeType.query.filter_by(name=name).first()
+        if not ft:
+            ft = FeeType(
+                code=code,
+                name=name,
+                is_mandatory=True,
+                calc_method=calc_method,
+                description=description,
+                status=STATUS_ACTIVE,
+            )
+            db.session.add(ft)
+            db.session.flush()
+        elif not ft.code:
+            ft.code = code
+        if default_price is not None and ft.prices.first() is None:
+            db.session.add(
+                FeePrice(
+                    fee_type_id=ft.id,
+                    unit_type=PARKING_UNIT_ALL,
+                    unit_price=default_price,
+                    effective_month="2020-01",
+                    note="Đơn giá gửi xe mặc định BlueMoon v2.0",
+                    updated_by=actor_id,
+                )
+            )
+            db.session.flush()
+        result[code] = ft
+    return result
+
+
 # ==============================================================================
 # SQLITE TRIGGERS BẢO VỆ TÍNH BẤT BIẾN & CHỐNG XÓA CỨNG (NFR-006, US-06, US-15)
 # ==============================================================================
@@ -496,8 +733,10 @@ SQLITE_TRIGGERS = [
     FOR EACH ROW
     WHEN EXISTS (SELECT 1 FROM invoices WHERE apartment_id = OLD.id)
       OR EXISTS (SELECT 1 FROM payments WHERE apartment_id = OLD.id)
+      OR EXISTS (SELECT 1 FROM vehicles WHERE apartment_id = OLD.id)
+      OR EXISTS (SELECT 1 FROM utility_bills WHERE apartment_id = OLD.id)
     BEGIN
-        SELECT RAISE(ABORT, 'Khong duoc xoa cung can ho da phat sinh ky thu hoac giao dich (US-06 AC5)');
+        SELECT RAISE(ABORT, 'Khong duoc xoa cung can ho da phat sinh ky thu, phuong tien, hoa don hoac giao dich (US-06 AC5)');
     END;
     """,
     """
@@ -508,6 +747,20 @@ SQLITE_TRIGGERS = [
     BEGIN
         SELECT RAISE(ABORT, 'Khong duoc xoa cung khoan thu da phat sinh giao dich; hay dung Dong khoan thu (US-15)');
     END;
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_utility_bill_no_hard_delete_paid
+    BEFORE DELETE ON utility_bills
+    FOR EACH ROW
+    WHEN OLD.status != 'UNPAID'
+    BEGIN
+        SELECT RAISE(ABORT, 'Khong duoc xoa cung hoa don tien ich da phat sinh thanh toan');
+    END;
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_vehicles_active_plate
+    ON vehicles(license_plate)
+    WHERE status = 'ACTIVE';
     """,
 ]
 

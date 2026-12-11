@@ -16,28 +16,47 @@
 <!-- PHẦN 1 & 2: BÁO CÁO THU PHÍ THÁNG (US-21) & LỌC HỘ NỢ >= N KỲ (US-22) -->
 <!-- ====================================================================== -->
 <form method="get" class="bm-filter-bar no-print">
-  <select name="period" class="form-select" style="width: 195px;" onchange="this.form.submit()">
+  <select name="period" class="form-select" style="width: 175px;" onchange="this.form.submit()">
     {% for p in periods %}
       <option value="{{ p.period_month }}" {{ 'selected' if selected_month == p.period_month else '' }}>
         {{ p.period_month|period_vn }}
       </option>
     {% endfor %}
   </select>
-  <div class="d-flex align-items-center gap-2">
-    <span class="small text-muted">Lọc hộ nợ ≥</span>
-    <input type="number" name="min_periods" value="{{ min_debt_periods }}" min="1" class="form-control" style="width: 75px;">
-    <span class="small text-muted">kỳ quá hạn</span>
+  <input type="text" name="apt_q" value="{{ apt_q }}" class="form-control" style="width: 185px;" placeholder="Lọc mã căn / chủ hộ...">
+  <select name="vehicle_type" class="form-select" style="width: 155px;">
+    <option value="">Tất cả loại xe</option>
+    {% for code, label in vehicle_types.items() %}
+      <option value="{{ code }}" {{ 'selected' if vehicle_type_filter == code else '' }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="service_type" class="form-select" style="width: 160px;">
+    <option value="">Tất cả tiện ích</option>
+    {% for code, label in service_types.items() %}
+      <option value="{{ code }}" {{ 'selected' if service_type_filter == code else '' }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <div class="d-flex align-items-center gap-1">
+    <span class="small text-muted">Nợ ≥</span>
+    <input type="number" name="min_periods" value="{{ min_debt_periods }}" min="1" class="form-control" style="width: 68px;">
+    <span class="small text-muted">kỳ</span>
   </div>
   <button type="submit" class="btn btn-bm-primary">Xem báo cáo</button>
 
-  <div class="ms-auto d-flex gap-2">
+  <div class="ms-auto d-flex flex-wrap gap-2">
     {% if selected_month %}
-    <a href="{{ url_for('reports.export_monthly_excel', period=selected_month) }}" class="bm-pill-btn bm-pill-mint">
-      <i class="bi bi-file-earmark-excel"></i> Xuất Excel kỳ {{ selected_month }}
+    <a href="{{ url_for('reports.export_monthly_excel', period=selected_month, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-mint">
+      <i class="bi bi-file-earmark-excel"></i> Excel kỳ {{ selected_month }}
+    </a>
+    <a href="{{ url_for('reports.export_parking_excel', period=selected_month, vehicle_type=vehicle_type_filter, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-blue">
+      <i class="bi bi-file-earmark-excel"></i> Excel Gửi xe
+    </a>
+    <a href="{{ url_for('reports.export_utilities_excel', period=selected_month, service_type=service_type_filter, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-purple">
+      <i class="bi bi-file-earmark-excel"></i> Excel Tiện ích
     </a>
     {% endif %}
     <a href="{{ url_for('reports.export_overdue_excel', min_periods=min_debt_periods) }}" class="bm-pill-btn bm-pill-amber">
-      <i class="bi bi-file-earmark-excel"></i> Xuất Excel hộ nợ ≥ {{ min_debt_periods }} kỳ
+      <i class="bi bi-file-earmark-excel"></i> Excel nợ ≥ {{ min_debt_periods }} kỳ
     </a>
   </div>
 </form>
@@ -77,6 +96,179 @@
         {% endfor %}
       </tbody>
     </table>
+  </div>
+</div>
+
+<!-- Bảng đối soát v2 theo từng hộ, loại xe & dịch vụ tiện ích -->
+<div class="bm-card mb-4">
+  <h5 class="fw-bold mb-3">1B. Đối soát tổng hợp theo hộ ({{ selected_month|period_vn }})</h5>
+  <div class="table-responsive">
+    <table class="table bm-table">
+      <thead>
+        <tr>
+          <th>Căn hộ</th>
+          <th>Chủ hộ</th>
+          <th class="text-end">Phí căn hộ</th>
+          <th class="text-end">Phí gửi xe</th>
+          <th class="text-end">Điện/Nước/Net</th>
+          <th class="text-end">Tổng phải thu</th>
+          <th class="text-end">Đã thu</th>
+          <th class="text-end">Còn nợ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for hr in household_reconciliation %}
+        <tr>
+          <td class="fw-semibold">{{ hr.apt.code }}</td>
+          <td>{{ hr.apt.current_owner_name or '—' }}</td>
+          <td class="text-end">{{ hr.standard|vnd }}</td>
+          <td class="text-end">{{ hr.parking|vnd }}</td>
+          <td class="text-end">{{ hr.utility|vnd }}</td>
+          <td class="text-end fw-semibold">{{ hr.due|vnd }}</td>
+          <td class="text-end text-success fw-semibold">{{ hr.paid|vnd }}</td>
+          <td class="text-end {{ 'text-danger fw-bold' if hr.remaining > 0 else 'text-success' }}">{{ hr.remaining|vnd }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center text-muted py-3">Không có dữ liệu đối soát hộ cho bộ lọc này.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="bm-card h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0">1C. Báo cáo Phí gửi xe theo loại xe ({{ selected_month|period_vn }})</h5>
+        {% if selected_month %}
+        <a href="{{ url_for('reports.export_parking_excel', period=selected_month, vehicle_type=vehicle_type_filter, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-blue py-1 px-2 no-print">
+          <i class="bi bi-file-earmark-excel"></i> Excel
+        </a>
+        {% endif %}
+      </div>
+      <div class="table-responsive mb-3">
+        <table class="table bm-table">
+          <thead>
+            <tr>
+              <th>Loại xe</th>
+              <th class="text-end">Xe đang gửi</th>
+              <th class="text-end">Lượt tính kỳ</th>
+              <th class="text-end">Phải thu</th>
+              <th class="text-end">Đã thu</th>
+              <th class="text-end">Còn nợ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ps in parking_summary %}
+            <tr>
+              <td class="fw-semibold">{{ ps.label }}</td>
+              <td class="text-end">{{ ps.active_count }}</td>
+              <td class="text-end">{{ ps.billed_qty }} xe ({{ ps.apt_count }} hộ)</td>
+              <td class="text-end">{{ ps.due|vnd }}</td>
+              <td class="text-end text-success fw-semibold">{{ ps.paid|vnd }}</td>
+              <td class="text-end text-danger fw-semibold">{{ ps.remaining|vnd }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-center text-muted py-3">Chưa có dữ liệu phí gửi xe kỳ này.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if parking_details %}
+      <h6 class="fw-bold mb-2">Chi tiết phí gửi xe theo hộ ({{ parking_details|length }} dòng)</h6>
+      <div class="table-responsive">
+        <table class="table bm-table small">
+          <thead>
+            <tr>
+              <th>Căn hộ</th>
+              <th>Loại xe</th>
+              <th class="text-end">SL × Đơn giá</th>
+              <th class="text-end">Phải thu</th>
+              <th class="text-end">Còn nợ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for pd in parking_details %}
+            <tr>
+              <td class="fw-semibold">{{ pd.apt.code }}</td>
+              <td>{{ pd.vehicle_label }}</td>
+              <td class="text-end">{{ pd.qty }} × {{ pd.unit_price|vnd }}</td>
+              <td class="text-end">{{ pd.due|vnd }}</td>
+              <td class="text-end {{ 'text-danger fw-bold' if pd.remaining > 0 else 'text-success' }}">{{ pd.remaining|vnd }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="bm-card h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0">1D. Đối soát Hóa đơn Điện · Nước · Internet ({{ selected_month|period_vn }})</h5>
+        {% if selected_month %}
+        <a href="{{ url_for('reports.export_utilities_excel', period=selected_month, service_type=service_type_filter, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-purple py-1 px-2 no-print">
+          <i class="bi bi-file-earmark-excel"></i> Excel
+        </a>
+        {% endif %}
+      </div>
+      <div class="table-responsive mb-3">
+        <table class="table bm-table">
+          <thead>
+            <tr>
+              <th>Dịch vụ</th>
+              <th class="text-end">Số HĐ</th>
+              <th class="text-end">Phải thu</th>
+              <th class="text-end">Đã thu</th>
+              <th class="text-end">Còn nợ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for us in utility_summary %}
+            <tr>
+              <td class="fw-semibold">{{ us.label }}</td>
+              <td class="text-end">{{ us.bill_count }} ({{ us.unpaid_count }} chưa đủ)</td>
+              <td class="text-end">{{ us.due|vnd }}</td>
+              <td class="text-end text-success fw-semibold">{{ us.paid|vnd }}</td>
+              <td class="text-end text-danger fw-semibold">{{ us.remaining|vnd }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-center text-muted py-3">Chưa có hóa đơn tiện ích kỳ này.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if utility_details %}
+      <h6 class="fw-bold mb-2">Chi tiết hóa đơn tiện ích ({{ utility_details|length }} hóa đơn)</h6>
+      <div class="table-responsive">
+        <table class="table bm-table small">
+          <thead>
+            <tr>
+              <th>Căn hộ</th>
+              <th>Dịch vụ / Mã HĐ</th>
+              <th class="text-end">Số tiền</th>
+              <th class="text-end">Còn nợ</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ud in utility_details %}
+            <tr>
+              <td class="fw-semibold">{{ ud.bill.apartment.code }}</td>
+              <td>{{ ud.bill.service_label }} · <code>{{ ud.bill.bill_ref }}</code></td>
+              <td class="text-end">{{ ud.bill.amount|vnd }}</td>
+              <td class="text-end {{ 'text-danger fw-bold' if ud.remaining > 0 else 'text-success' }}">{{ ud.remaining|vnd }}</td>
+              <td><span class="bm-badge {{ 'bm-badge-green' if ud.bill.status == 'PAID' else ('bm-badge-amber' if ud.bill.status == 'PARTIAL' else 'bm-badge-red') }}">{{ ud.bill.status|status_label }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </div>
   </div>
 </div>
 

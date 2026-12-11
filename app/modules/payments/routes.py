@@ -40,6 +40,8 @@ FINANCIAL_AUDIT_TABLES = (
     "fee_prices",
     "billing_periods",
     "campaigns",
+    "vehicles",
+    "utility_bills",
     "reports",
 )
 
@@ -276,6 +278,7 @@ def collect():
 
     unpaid_invoices = []
     version_token = ""
+    debt_breakdown = {"standard": 0, "parking": 0, "utility": 0}
     if selected_apt:
         unpaid_invoices = (
             Invoice.query.join(BillingPeriod)
@@ -284,6 +287,14 @@ def collect():
             .all()
         )
         version_token = ",".join(f"{i.id}:{i.version}" for i in unpaid_invoices)
+        for inv in unpaid_invoices:
+            cat = inv.fee_type.fee_category
+            if cat == "PARKING":
+                debt_breakdown["parking"] += inv.remaining_amount
+            elif cat == "UTILITY":
+                debt_breakdown["utility"] += inv.remaining_amount
+            else:
+                debt_breakdown["standard"] += inv.remaining_amount
 
     open_campaigns = Campaign.currently_open()
     recent_payments = Payment.query.order_by(Payment.paid_at.desc()).limit(10).all()
@@ -295,6 +306,7 @@ def collect():
         matched_apts=matched_apts,
         selected_apt=selected_apt,
         unpaid_invoices=unpaid_invoices,
+        debt_breakdown=debt_breakdown,
         version_token=version_token,
         active_campaigns=open_campaigns,
         recent_payments=recent_payments,

@@ -7,10 +7,14 @@ from app.models import (
     APT_OCCUPIED,
     Apartment,
     BillingPeriod,
+    CALC_PER_VEHICLE,
     Campaign,
+    FEE_CODE_PARKING_CAR,
+    FEE_CODE_PARKING_MOTORBIKE,
     INV_PARTIAL,
     INV_UNPAID,
     Invoice,
+    PARKING_FEE_CODES,
     Payment,
     PaymentAllocation,
     RES_PERMANENT,
@@ -22,16 +26,44 @@ from app.models import (
     ResidenceChange,
     Resident,
     STATUS_ACTIVE,
+    STATUS_LABELS,
     TempResidence,
+    UTILITY_SERVICE_LABELS,
+    UtilityBill,
+    VEHICLE_CAR,
+    VEHICLE_MOTORBIKE,
+    VEHICLE_TYPE_LABELS,
+    Vehicle,
     db,
 )
 from app.modules.reports import reports_bp
-from app.utils import build_excel_bytes, log_audit, parse_date, parse_int, summarize_campaign_allocations
+from app.utils import (
+    build_excel_bytes,
+    format_date_vn,
+    log_audit,
+    parse_date,
+    parse_int,
+    strip_accents,
+    summarize_campaign_allocations,
+)
 
 
 def _calc_age(dob: date, ref_date: date | None = None) -> int:
     today = ref_date or date.today()
     return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+
+
+def _apt_matches_query(apt: Apartment, apt_q: str) -> bool:
+    if not apt_q:
+        return True
+    q_clean = strip_accents(apt_q)
+    return q_clean in apt.code.lower() or q_clean in (apt.owner_name_unsigned or "")
+
+
+def _vehicle_type_from_invoice(inv: Invoice) -> str:
+    if inv.fee_type.code == FEE_CODE_PARKING_CAR:
+        return VEHICLE_CAR
+    return VEHICLE_MOTORBIKE
 
 
 @reports_bp.route("/")
@@ -45,6 +77,13 @@ def index():
     periods = BillingPeriod.query.order_by(BillingPeriod.period_month.desc()).all()
     selected_month = request.args.get("period") or (periods[0].period_month if periods else "")
     min_debt_periods = max(1, parse_int(request.args.get("min_periods"), 2) or 2)
+    apt_q = request.args.get("apt_q", "").strip()
+    vehicle_type_filter = request.args.get("vehicle_type", "").strip().upper()
+    if vehicle_type_filter not in VEHICLE_TYPE_LABELS:
+        vehicle_type_filter = ""
+    service_type_filter = request.args.get("service_type", "").strip().upper()
+    if service_type_filter not in UTILITY_SERVICE_LABELS:
+        service_type_filter = ""
 
     selected_campaign_id = parse_int(request.args.get("campaign_id"))
     camp_from = request.args.get("camp_from", "").strip()
@@ -57,20 +96,26 @@ def index():
     fee_breakdown = []
     unpaid_households = []
     long_debt_rows = []
+    household_reconciliation = []
+    parking_summary = []
+    parking_details = []
+    utility_summary = []
+    utility_details = []
     campaign_stats = []
     campaign_donations_detail = []
 
     if can_view_finance:
+        bp = BillingPeriod.query.filter_by(period_month=selected_month).first() if selected_month else None
         if selected_month:
-            bp = BillingPeriod.query.filter_by(period_month=selected_month).first()
             if bp:
-                invs = bp.invoices.all()
+                invs = [i for i in bp.invoices.all() if _apt_matches_query(i.apartment, apt_q)]
                 monthly_summary["due"] = sum(i.amount_due for i in invs)
                 monthly_summary["paid"] = sum(i.amount_paid for i in invs)
                 monthly_summary["remaining"] = max(0, monthly_summary["due"] - monthly_summary["paid"])
 
                 by_fee = {}
                 by_apt = {}
+                recon_by_apt = {}
                 all_apts_in_bp = set()
                 for i in invs:
                     all_apts_in_bp.add(i.apartment_id)
@@ -83,10 +128,106 @@ def index():
                         by_apt.setdefault(i.apartment, 0)
                         by_apt[i.apartment] += i.remaining_amount
 
+                    rec = recon_by_apt.setdefault(
+                        i.apartment,
+                        {"standard": 0, "parking": 0, "utility": 0, "due": 0, "paid": 0, "remaining": 0},
+                    )
+                    cat = i.fee_type.fee_category
+                    if cat == "PARKING":
+                        rec["parking"] += i.amount_due
+                    elif cat == "UTILITY":
+                        rec["utility"] += i.amount_due
+                    else:
+                        rec["standard"] += i.amount_due
+                    rec["due"] += i.amount_due
+                    rec["paid"] += i.amount_paid
+                    rec["remaining"] += i.remaining_amount
+
                 fee_breakdown = [{"name": k, **v} for k, v in by_fee.items()]
                 unpaid_households = sorted(by_apt.items(), key=lambda x: x[1], reverse=True)
                 monthly_summary["unpaid_apts"] = len(unpaid_households)
                 monthly_summary["paid_apts"] = max(0, len(all_apts_in_bp) - len(unpaid_households))
+                household_reconciliation = [
+                    {"apt": apt, **data}
+                    for apt, data in sorted(recon_by_apt.items(), key=lambda x: (x[0].floor, x[0].code))
+                ]
+
+                # Báo cáo phí gửi xe theo loại xe (v2)
+                active_vehicles_all = Vehicle.query.filter_by(status=STATUS_ACTIVE).all()
+                parking_invs = [
+                    i for i in invs if i.fee_type.calc_method == CALC_PER_VEHICLE or i.fee_type.code in PARKING_FEE_CODES.values()
+                ]
+                for vtype in (VEHICLE_MOTORBIKE, VEHICLE_CAR):
+                    if vehicle_type_filter and vehicle_type_filter != vtype:
+                        continue
+                    v_invs = [i for i in parking_invs if _vehicle_type_from_invoice(i) == vtype]
+                    active_cnt = sum(
+                        1 for v in active_vehicles_all if v.vehicle_type == vtype and _apt_matches_query(v.apartment, apt_q)
+                    )
+                    parking_summary.append(
+                        {
+                            "vehicle_type": vtype,
+                            "label": VEHICLE_TYPE_LABELS[vtype],
+                            "active_count": active_cnt,
+                            "billed_qty": sum(i.quantity_snapshot for i in v_invs),
+                            "apt_count": len({i.apartment_id for i in v_invs}),
+                            "due": sum(i.amount_due for i in v_invs),
+                            "paid": sum(i.amount_paid for i in v_invs),
+                            "remaining": sum(i.remaining_amount for i in v_invs),
+                        }
+                    )
+                    for i in sorted(v_invs, key=lambda x: (x.apartment.floor, x.apartment.code)):
+                        parking_details.append(
+                            {
+                                "apt": i.apartment,
+                                "vehicle_type": vtype,
+                                "vehicle_label": VEHICLE_TYPE_LABELS[vtype],
+                                "qty": i.quantity_snapshot,
+                                "unit_price": i.unit_price_snapshot,
+                                "description": i.description_snapshot,
+                                "due": i.amount_due,
+                                "paid": i.amount_paid,
+                                "remaining": i.remaining_amount,
+                                "status": i.status,
+                            }
+                        )
+
+            # Báo cáo hóa đơn tiện ích theo dịch vụ (v2) - lấy theo period_month kể cả hóa đơn chưa gắn kỳ
+            bill_query = UtilityBill.query.filter_by(period_month=selected_month)
+            if service_type_filter:
+                bill_query = bill_query.filter_by(service_type=service_type_filter)
+            period_bills = [
+                b
+                for b in bill_query.join(Apartment).order_by(Apartment.floor.asc(), Apartment.code.asc(), UtilityBill.service_type.asc()).all()
+                if _apt_matches_query(b.apartment, apt_q)
+            ]
+            for stype, slabel in UTILITY_SERVICE_LABELS.items():
+                if service_type_filter and service_type_filter != stype:
+                    continue
+                s_bills = [b for b in period_bills if b.service_type == stype]
+                s_due = sum(b.amount for b in s_bills)
+                s_paid = sum(b.invoice.amount_paid if b.invoice else 0 for b in s_bills)
+                s_rem = max(0, s_due - s_paid)
+                utility_summary.append(
+                    {
+                        "service_type": stype,
+                        "label": slabel,
+                        "bill_count": len(s_bills),
+                        "due": s_due,
+                        "paid": s_paid,
+                        "remaining": s_rem,
+                        "unpaid_count": sum(1 for b in s_bills if b.status != "PAID"),
+                    }
+                )
+            for b in period_bills:
+                paid_val = b.invoice.amount_paid if b.invoice else 0
+                utility_details.append(
+                    {
+                        "bill": b,
+                        "paid": paid_val,
+                        "remaining": max(0, b.amount - paid_val),
+                    }
+                )
 
             vol_allocs = (
                 PaymentAllocation.query.join(Payment)
@@ -105,6 +246,8 @@ def index():
         )
         apt_overdue = {}
         for inv in overdue_invs:
+            if not _apt_matches_query(inv.apartment, apt_q):
+                continue
             entry = apt_overdue.setdefault(inv.apartment, {"periods": set(), "total": 0})
             entry["periods"].add(inv.billing_period_id)
             entry["total"] += inv.remaining_amount
@@ -212,10 +355,20 @@ def index():
         periods=periods,
         selected_month=selected_month,
         min_debt_periods=min_debt_periods,
+        apt_q=apt_q,
+        vehicle_type_filter=vehicle_type_filter,
+        service_type_filter=service_type_filter,
+        vehicle_types=VEHICLE_TYPE_LABELS,
+        service_types=UTILITY_SERVICE_LABELS,
         monthly_summary=monthly_summary,
         fee_breakdown=fee_breakdown,
         unpaid_households=unpaid_households,
         long_debt_rows=long_debt_rows,
+        household_reconciliation=household_reconciliation,
+        parking_summary=parking_summary,
+        parking_details=parking_details,
+        utility_summary=utility_summary,
+        utility_details=utility_details,
         all_campaigns=all_campaigns,
         selected_campaign_id=selected_campaign_id,
         camp_from=camp_from,
@@ -241,24 +394,161 @@ def index():
 def export_monthly_excel():
     user = get_current_user()
     period_month = request.args.get("period", "")
+    apt_q = request.args.get("apt_q", "").strip()
     bp = BillingPeriod.query.filter_by(period_month=period_month).first()
     rows = []
     if bp:
         by_apt = {}
         for inv in bp.invoices.all():
-            entry = by_apt.setdefault(inv.apartment, {"due": 0, "paid": 0})
+            if not _apt_matches_query(inv.apartment, apt_q):
+                continue
+            entry = by_apt.setdefault(
+                inv.apartment, {"standard": 0, "parking": 0, "utility": 0, "due": 0, "paid": 0}
+            )
+            cat = inv.fee_type.fee_category
+            if cat == "PARKING":
+                entry["parking"] += inv.amount_due
+            elif cat == "UTILITY":
+                entry["utility"] += inv.amount_due
+            else:
+                entry["standard"] += inv.amount_due
             entry["due"] += inv.amount_due
             entry["paid"] += inv.amount_paid
         for idx, (apt, d) in enumerate(sorted(by_apt.items(), key=lambda x: x[0].code), start=1):
-            rows.append([idx, apt.code, apt.current_owner_name, apt.phone, d["due"], d["paid"], max(0, d["due"] - d["paid"])])
+            rows.append([
+                idx,
+                apt.code,
+                apt.current_owner_name,
+                apt.phone,
+                d["standard"],
+                d["parking"],
+                d["utility"],
+                d["due"],
+                d["paid"],
+                max(0, d["due"] - d["paid"]),
+            ])
     log_audit(user.id, "EXPORT_MONTHLY_REPORT", "reports", reason=f"Xuất Excel thu phí kỳ {period_month}")
     db.session.commit()
     stream = build_excel_bytes(
-        f"BÁO CÁO TỔNG HỢP THU PHÍ KỲ {period_month}",
-        ["STT", "Mã căn", "Chủ hộ", "SĐT", "Phải thu (đ)", "Đã thu (đ)", "Còn nợ (đ)"],
+        f"BÁO CÁO TỔNG HỢP & ĐỐI SOÁT THU PHÍ KỲ {period_month}",
+        [
+            "STT", "Mã căn", "Chủ hộ", "SĐT",
+            "Phí căn hộ (đ)", "Phí gửi xe (đ)", "Điện/Nước/Internet (đ)",
+            "Tổng phải thu (đ)", "Đã thu (đ)", "Còn nợ (đ)",
+        ],
         rows,
     )
     return send_file(stream, as_attachment=True, download_name=f"bao_cao_thu_phi_{period_month}.xlsx")
+
+
+@reports_bp.route("/export/parking.xlsx")
+@role_required(ROLE_ADMIN, ROLE_ACCOUNTANT)
+def export_parking_excel():
+    user = get_current_user()
+    period_month = request.args.get("period", "").strip()
+    vehicle_type = request.args.get("vehicle_type", "").strip().upper()
+    apt_q = request.args.get("apt_q", "").strip()
+    bp = BillingPeriod.query.filter_by(period_month=period_month).first() if period_month else None
+    rows = []
+    if bp:
+        invs = [
+            i for i in bp.invoices.all()
+            if (i.fee_type.calc_method == CALC_PER_VEHICLE or i.fee_type.code in PARKING_FEE_CODES.values())
+            and _apt_matches_query(i.apartment, apt_q)
+        ]
+        invs.sort(key=lambda x: (x.apartment.floor, x.apartment.code, x.fee_type_id))
+        idx = 1
+        for i in invs:
+            vtype = _vehicle_type_from_invoice(i)
+            if vehicle_type in VEHICLE_TYPE_LABELS and vtype != vehicle_type:
+                continue
+            rows.append([
+                idx,
+                period_month,
+                i.apartment.code,
+                i.apartment.current_owner_name,
+                VEHICLE_TYPE_LABELS[vtype],
+                i.quantity_snapshot,
+                i.unit_price_snapshot,
+                i.description_snapshot,
+                i.amount_due,
+                i.amount_paid,
+                i.remaining_amount,
+                STATUS_LABELS.get(i.status, i.status),
+            ])
+            idx += 1
+    log_audit(
+        user.id,
+        "EXPORT_PARKING_REPORT",
+        "reports",
+        reason=f"Xuất Excel báo cáo gửi xe kỳ {period_month} ({vehicle_type or 'Tất cả'})",
+    )
+    db.session.commit()
+    stream = build_excel_bytes(
+        f"BÁO CÁO PHÍ GỬI XE KỲ {period_month or 'CHƯA CHỌN'} — BLUEMOON",
+        [
+            "STT", "Kỳ", "Mã căn", "Chủ hộ", "Loại xe",
+            "Số xe", "Đơn giá snapshot (đ)", "Diễn giải / Biển số",
+            "Phải thu (đ)", "Đã thu (đ)", "Còn nợ (đ)", "Trạng thái",
+        ],
+        rows,
+    )
+    return send_file(stream, as_attachment=True, download_name=f"bao_cao_gui_xe_{period_month or 'all'}.xlsx")
+
+
+@reports_bp.route("/export/utilities.xlsx")
+@role_required(ROLE_ADMIN, ROLE_ACCOUNTANT)
+def export_utilities_excel():
+    user = get_current_user()
+    period_month = request.args.get("period", "").strip()
+    service_type = request.args.get("service_type", "").strip().upper()
+    apt_q = request.args.get("apt_q", "").strip()
+
+    q = UtilityBill.query.join(Apartment)
+    if period_month:
+        q = q.filter(UtilityBill.period_month == period_month)
+    if service_type in UTILITY_SERVICE_LABELS:
+        q = q.filter(UtilityBill.service_type == service_type)
+    bills = [
+        b
+        for b in q.order_by(UtilityBill.period_month.desc(), Apartment.floor.asc(), Apartment.code.asc()).all()
+        if _apt_matches_query(b.apartment, apt_q)
+    ]
+
+    rows = []
+    for idx, b in enumerate(bills, start=1):
+        paid_val = b.invoice.amount_paid if b.invoice else 0
+        rows.append([
+            idx,
+            b.period_month,
+            b.apartment.code,
+            b.apartment.current_owner_name,
+            b.service_label,
+            b.bill_ref,
+            b.provider_name or "",
+            format_date_vn(b.due_date),
+            b.amount,
+            paid_val,
+            max(0, b.amount - paid_val),
+            STATUS_LABELS.get(b.status, b.status),
+        ])
+    log_audit(
+        user.id,
+        "EXPORT_UTILITIES_REPORT",
+        "reports",
+        reason=f"Xuất Excel đối soát hóa đơn tiện ích kỳ {period_month or 'Tất cả'} ({service_type or 'Tất cả'})",
+    )
+    db.session.commit()
+    stream = build_excel_bytes(
+        f"BÁO CÁO ĐỐI SOÁT HÓA ĐƠN ĐIỆN · NƯỚC · INTERNET KỲ {period_month or 'TẤT CẢ'} — BLUEMOON",
+        [
+            "STT", "Kỳ", "Mã căn", "Chủ hộ", "Dịch vụ",
+            "Mã hóa đơn / Tham chiếu", "Nhà cung cấp", "Hạn thanh toán",
+            "Số tiền (đ)", "Đã thu (đ)", "Còn nợ (đ)", "Trạng thái",
+        ],
+        rows,
+    )
+    return send_file(stream, as_attachment=True, download_name=f"bao_cao_tien_ich_{period_month or 'all'}.xlsx")
 
 
 @reports_bp.route("/export/overdue.xlsx")

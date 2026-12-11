@@ -1,5 +1,6 @@
 """Hàm tiện ích nghiệp vụ: parse an toàn, chuẩn hóa tiếng Việt, định dạng tiền/ngày, Audit Log, Excel."""
 
+import calendar
 import io
 import math
 import re
@@ -75,6 +76,21 @@ def parse_date(value, default: date | None = None) -> date | None:
         return datetime.strptime(s, "%Y-%m-%d").date()
     except ValueError:
         return default
+
+
+def normalize_plate(raw: str | None) -> str:
+    """Chuẩn hóa biển số xe: bỏ khoảng trắng thừa, viết hoa toàn bộ."""
+    if not raw:
+        return ""
+    return re.sub(r"\s+", "", str(raw).strip()).upper()
+
+
+def period_date_bounds(period_month: str) -> tuple[date, date]:
+    """Trả về (ngày đầu tháng, ngày cuối tháng) của kỳ YYYY-MM."""
+    y_str, m_str = period_month.split("-", 1)
+    y, m = int(y_str), int(m_str)
+    last_day = calendar.monthrange(y, m)[1]
+    return date(y, m, 1), date(y, m, last_day)
 
 
 def strip_accents(text: str) -> str:
