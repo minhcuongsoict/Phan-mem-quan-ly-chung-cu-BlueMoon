@@ -153,7 +153,7 @@ def index():
                 ]
 
                 # Báo cáo phí gửi xe theo loại xe (v2)
-                active_vehicles_all = Vehicle.query.filter_by(status=STATUS_ACTIVE).all()
+                active_vehicles_all = Vehicle.query.filter(Vehicle.effective_status == STATUS_ACTIVE).all()
                 parking_invs = [
                     i for i in invs if i.fee_type.calc_method == CALC_PER_VEHICLE or i.fee_type.code in PARKING_FEE_CODES.values()
                 ]
