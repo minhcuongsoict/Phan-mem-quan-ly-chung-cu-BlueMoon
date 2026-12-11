@@ -3,14 +3,24 @@
 import io
 import math
 import re
+from collections import Counter
+from collections.abc import Iterable
 from datetime import datetime, date
 from unidecode import unidecode
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
-from app.models import AuditLog, STATUS_LABELS, UNIT_TYPE_LABELS, db
+from app.models import AuditLog, PaymentAllocation, STATUS_LABELS, UNIT_TYPE_LABELS, db
 
 _THOUSAND_GROUP_RE = re.compile(r"^[+-]?\d{1,3}([.,]\d{3})+$")
 _PLAIN_INT_RE = re.compile(r"^[+-]?\d+$")
+
+
+def summarize_campaign_allocations(allocations: Iterable[PaymentAllocation]) -> tuple[int, int]:
+    """Trả về số hộ có tổng góp dương và tổng tiền của một đợt trong phạm vi đang xét."""
+    by_apartment = Counter()
+    for allocation in allocations:
+        by_apartment[allocation.payment.apartment_id] += allocation.allocated_amount
+    return sum(amount > 0 for amount in by_apartment.values()), sum(by_apartment.values())
 
 
 def parse_int(value, default: int | None = None) -> int | None:

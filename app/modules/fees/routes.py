@@ -33,7 +33,7 @@ from app.models import (
     db,
 )
 from app.modules.fees import fees_bp
-from app.utils import log_audit, parse_date, parse_int
+from app.utils import log_audit, parse_date, parse_int, summarize_campaign_allocations
 
 PERIOD_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
@@ -427,7 +427,6 @@ def campaigns():
     camp_rows = []
     for c in all_camps:
         allocs = PaymentAllocation.query.filter_by(campaign_id=c.id).all()
-        total = sum(a.allocated_amount for a in allocs)
-        apt_count = len({a.payment.apartment_id for a in allocs})
+        apt_count, total = summarize_campaign_allocations(allocs)
         camp_rows.append({"campaign": c, "total": total, "apt_count": apt_count})
     return render_template("fees/campaigns.html", camp_rows=camp_rows)
