@@ -356,8 +356,16 @@ class Campaign(db.Model):
         return bool(self.end_date and self.end_date < date.today())
 
     @property
+    def has_started(self) -> bool:
+        return self.start_date <= date.today()
+
+    @property
     def is_open_for_donation(self) -> bool:
-        return self.status == STATUS_ACTIVE and not self.is_expired
+        return self.status == STATUS_ACTIVE and self.has_started and not self.is_expired
+
+    @classmethod
+    def currently_open(cls):
+        return [c for c in cls.query.filter_by(status=STATUS_ACTIVE) if c.is_open_for_donation]
 
 
 # ==============================================================================
