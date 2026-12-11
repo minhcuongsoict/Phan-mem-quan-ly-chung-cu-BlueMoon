@@ -39,6 +39,7 @@
   </select>
   <select name="status" class="form-select" style="width: 175px;">
     <option value="">Tất cả trạng thái</option>
+    <option value="UPCOMING" {{ 'selected' if status_filter == 'UPCOMING' else '' }}>Chưa bắt đầu sử dụng</option>
     <option value="ACTIVE" {{ 'selected' if status_filter == 'ACTIVE' else '' }}>Đang sử dụng</option>
     <option value="INACTIVE" {{ 'selected' if status_filter == 'INACTIVE' else '' }}>Ngừng sử dụng</option>
   </select>
@@ -90,7 +91,7 @@
             {% endif %}
           </td>
           <td>
-            <span class="bm-badge {{ 'bm-badge-green' if v.status == 'ACTIVE' else 'bm-badge-gray' }}">
+            <span class="bm-badge {{ 'bm-badge-green' if v.effective_status == 'ACTIVE' else ('bm-badge-amber' if v.effective_status == 'UPCOMING' else 'bm-badge-gray') }}">
               {{ v.status_display }}
             </span>
           </td>
@@ -105,7 +106,7 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="reactivate">
                 <input type="hidden" name="vehicle_id" value="{{ v.id }}">
-                <button type="submit" class="bm-pill-btn bm-pill-mint py-1 px-2">Kích hoạt lại</button>
+                <button type="submit" class="bm-pill-btn bm-pill-mint py-1 px-2">{{ 'Hủy lịch ngừng' if v.effective_status != 'INACTIVE' else 'Kích hoạt lại' }}</button>
               </form>
             {% endif %}
 

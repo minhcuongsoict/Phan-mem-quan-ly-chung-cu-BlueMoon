@@ -104,8 +104,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         ]
         recent_payments = Payment.query.order_by(Payment.paid_at.desc()).limit(6).all()
         active_campaigns = Campaign.currently_open()
-        active_motorbikes = Vehicle.query.filter_by(status=STATUS_ACTIVE, vehicle_type=VEHICLE_MOTORBIKE).count()
-        active_cars = Vehicle.query.filter_by(status=STATUS_ACTIVE, vehicle_type=VEHICLE_CAR).count()
+        active_motorbikes = Vehicle.query.filter(Vehicle.effective_status == STATUS_ACTIVE, Vehicle.vehicle_type == VEHICLE_MOTORBIKE).count()
+        active_cars = Vehicle.query.filter(Vehicle.effective_status == STATUS_ACTIVE, Vehicle.vehicle_type == VEHICLE_CAR).count()
         unpaid_utilities_count = UtilityBill.query.filter(UtilityBill.status.in_([INV_UNPAID, INV_PARTIAL])).count()
 
         return render_template(

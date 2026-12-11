@@ -6,6 +6,7 @@ import bcrypt
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import Date, bindparam, case, event, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import column_property
 
 db = SQLAlchemy()
@@ -233,7 +234,7 @@ class Apartment(db.Model):
 
     @property
     def active_vehicle_count(self) -> int:
-        return self.vehicles.filter_by(status=STATUS_ACTIVE).count()
+        return self.vehicles.filter(Vehicle.effective_status == STATUS_ACTIVE).count()
 
     @property
     def total_debt(self) -> int:
@@ -473,9 +474,43 @@ class Vehicle(db.Model):
     def vehicle_type_label(self) -> str:
         return VEHICLE_TYPE_LABELS.get(self.vehicle_type, self.vehicle_type)
 
+    @hybrid_property
+    def effective_status(self) -> str:
+        """Trạng thái sử dụng thực tế hôm nay, không ghi đè trạng thái lưu trữ."""
+        today = date.today()
+        if self.deactivated_date is not None and self.deactivated_date <= today:
+            return STATUS_INACTIVE
+        if self.status == STATUS_INACTIVE and self.deactivated_date is None:
+            return STATUS_INACTIVE
+        if self.registered_date > today:
+            return "UPCOMING"
+        return STATUS_ACTIVE
+
+    @effective_status.expression
+    def effective_status(cls):
+        today = date.today()
+        return case(
+            (cls.deactivated_date <= today, STATUS_INACTIVE),
+            ((cls.status == STATUS_INACTIVE) & cls.deactivated_date.is_(None), STATUS_INACTIVE),
+            (cls.registered_date > today, "UPCOMING"),
+            else_=STATUS_ACTIVE,
+        )
+
     @property
     def status_display(self) -> str:
-        return "Đang sử dụng" if self.status == STATUS_ACTIVE else "Ngừng sử dụng"
+        return {
+            "UPCOMING": "Chưa bắt đầu sử dụng",
+            STATUS_ACTIVE: "Đang sử dụng",
+            STATUS_INACTIVE: "Ngừng sử dụng",
+        }[self.effective_status]
+
+    @classmethod
+    def reserved_plate_query(cls, plate):
+        # Giữ biển số cho xe đã đăng ký hoặc chưa đến ngày ngừng.
+        return cls.query.filter(
+            cls.license_plate == plate,
+            (cls.status == STATUS_ACTIVE) | (cls.deactivated_date > date.today()),
+        )
 
     def is_effective_for_period(self, period_month: str) -> bool:
         """Xác định phương tiện còn hiệu lực tính phí trong kỳ YYYY-MM hay không."""

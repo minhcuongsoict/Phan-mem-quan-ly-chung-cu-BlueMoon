@@ -692,7 +692,7 @@ def apartment_detail(apt_id: int):
         .order_by(ResidenceChange.effective_date.desc(), ResidenceChange.id.desc())
         .all()
     )
-    vehicles = apt.vehicles.order_by(Vehicle.status.asc(), Vehicle.vehicle_type.asc(), Vehicle.license_plate.asc()).all()
+    vehicles = apt.vehicles.order_by(Vehicle.effective_status.asc(), Vehicle.vehicle_type.asc(), Vehicle.license_plate.asc()).all()
     return render_template(
         "residents/apartment_detail.html",
         apt=apt,
@@ -860,7 +860,7 @@ def vehicles():
                 flash("Biển số xe là bắt buộc và tối thiểu 4 ký tự.", "danger")
             elif reg_date is None:
                 flash("Ngày đăng ký không đúng định dạng.", "danger")
-            elif Vehicle.query.filter_by(license_plate=plate, status=STATUS_ACTIVE).first():
+            elif Vehicle.reserved_plate_query(plate).first():
                 flash(f"Biển số '{plate}' đang được đăng ký hoạt động cho một phương tiện khác.", "danger")
             else:
                 veh = Vehicle(
@@ -898,12 +898,8 @@ def vehicles():
 
             apt = db.session.get(Apartment, apt_id) if apt_id else None
             dup_active = (
-                Vehicle.query.filter(
-                    Vehicle.license_plate == plate,
-                    Vehicle.status == STATUS_ACTIVE,
-                    Vehicle.id != veh.id,
-                ).first()
-                if (plate and veh.status == STATUS_ACTIVE)
+                Vehicle.reserved_plate_query(plate).filter(Vehicle.id != veh.id).first()
+                if plate and (veh.status == STATUS_ACTIVE or veh.effective_status != STATUS_INACTIVE)
                 else None
             )
             if not apt:
@@ -965,16 +961,15 @@ def vehicles():
                     reason=reason,
                 )
                 db.session.commit()
-                flash(f"Đã ngừng sử dụng phương tiện {veh.license_plate} (kỳ đã phát hành giữ nguyên).", "success")
+                if deact_date > date.today():
+                    flash(f"Đã lên lịch ngừng sử dụng phương tiện {veh.license_plate} từ {deact_date:%d/%m/%Y} (kỳ đã phát hành giữ nguyên).", "success")
+                else:
+                    flash(f"Đã ngừng sử dụng phương tiện {veh.license_plate} (kỳ đã phát hành giữ nguyên).", "success")
 
         elif action == "reactivate":
             veh_id = parse_int(request.form.get("vehicle_id"), 0)
             veh = db.get_or_404(Vehicle, veh_id)
-            dup_active = Vehicle.query.filter(
-                Vehicle.license_plate == veh.license_plate,
-                Vehicle.status == STATUS_ACTIVE,
-                Vehicle.id != veh.id,
-            ).first()
+            dup_active = Vehicle.reserved_plate_query(veh.license_plate).filter(Vehicle.id != veh.id).first()
             if veh.status == STATUS_ACTIVE:
                 flash("Phương tiện đang ở trạng thái sử dụng.", "info")
             elif dup_active:
@@ -1004,12 +999,12 @@ def vehicles():
     query = Vehicle.query.join(Apartment)
     if vtype_filter in VEHICLE_TYPE_LABELS:
         query = query.filter(Vehicle.vehicle_type == vtype_filter)
-    if status_filter in (STATUS_ACTIVE, STATUS_INACTIVE):
-        query = query.filter(Vehicle.status == status_filter)
+    if status_filter in (STATUS_ACTIVE, STATUS_INACTIVE, "UPCOMING"):
+        query = query.filter(Vehicle.effective_status == status_filter)
     if apt_filter:
         query = query.filter(Vehicle.apartment_id == apt_filter)
 
-    all_vehicles = query.order_by(Vehicle.status.asc(), Apartment.code.asc(), Vehicle.license_plate.asc()).all()
+    all_vehicles = query.order_by(Vehicle.effective_status.asc(), Apartment.code.asc(), Vehicle.license_plate.asc()).all()
     if q:
         q_clean = strip_accents(q)
         all_vehicles = [
@@ -1020,7 +1015,7 @@ def vehicles():
             or q_clean in strip_accents(v.brand_color or "")
         ]
 
-    active_all = Vehicle.query.filter_by(status=STATUS_ACTIVE).all()
+    active_all = Vehicle.query.filter(Vehicle.effective_status == STATUS_ACTIVE).all()
     active_motorbikes = sum(1 for v in active_all if v.vehicle_type == VEHICLE_MOTORBIKE)
     active_cars = sum(1 for v in active_all if v.vehicle_type == VEHICLE_CAR)
     est_monthly = (

@@ -276,7 +276,7 @@
           <td class="text-muted">{{ v.brand_color or '—' }}</td>
           <td>{{ v.registered_date|date_vn }}{% if v.deactivated_date %} → {{ v.deactivated_date|date_vn }}{% endif %}</td>
           <td>
-            <span class="bm-badge {{ 'bm-badge-green' if v.status == 'ACTIVE' else 'bm-badge-gray' }}">
+            <span class="bm-badge {{ 'bm-badge-green' if v.effective_status == 'ACTIVE' else ('bm-badge-amber' if v.effective_status == 'UPCOMING' else 'bm-badge-gray') }}">
               {{ v.status_display }}
             </span>
           </td>
