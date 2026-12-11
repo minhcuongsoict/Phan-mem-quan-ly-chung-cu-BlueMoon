@@ -33,7 +33,7 @@ from app.models import (
     db,
 )
 from app.modules.fees import fees_bp
-from app.utils import log_audit, parse_date, parse_int
+from app.utils import log_audit, parse_date, parse_int, summarize_campaign_allocations
 
 PERIOD_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
@@ -325,7 +325,7 @@ def fee_notices(period_id: int):
     all_apts_in_period = sorted(by_apt.keys(), key=lambda a: (a.floor, a.code))
     target_apts = [a for a in all_apts_in_period if a.id == apt_id] if apt_id else all_apts_in_period
 
-    open_campaigns = [c for c in Campaign.query.filter_by(status=STATUS_ACTIVE).all() if c.is_open_for_donation]
+    open_campaigns = Campaign.currently_open()
 
     notices = []
     for apt in target_apts:
@@ -394,7 +394,7 @@ def campaigns():
                 db.session.flush()
                 log_audit(user.id, "CREATE_CAMPAIGN", "campaigns", camp.id, new_value=name)
                 db.session.commit()
-                flash(f"Đã mở đợt đóng góp '{name}'.", "success")
+                flash(f"Đã tạo đợt đóng góp '{name}'.", "success")
 
         elif action == "toggle":
             camp_id = parse_int(request.form.get("campaign_id"), 0)
@@ -427,7 +427,6 @@ def campaigns():
     camp_rows = []
     for c in all_camps:
         allocs = PaymentAllocation.query.filter_by(campaign_id=c.id).all()
-        total = sum(a.allocated_amount for a in allocs)
-        apt_count = len({a.payment.apartment_id for a in allocs})
+        apt_count, total = summarize_campaign_allocations(allocs)
         camp_rows.append({"campaign": c, "total": total, "apt_count": apt_count})
     return render_template("fees/campaigns.html", camp_rows=camp_rows)

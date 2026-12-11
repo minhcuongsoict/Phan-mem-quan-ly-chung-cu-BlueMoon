@@ -99,7 +99,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             tr for tr in TempResidence.query.filter_by(status=STATUS_ACTIVE).all() if tr.is_expiring_soon
         ]
         recent_payments = Payment.query.order_by(Payment.paid_at.desc()).limit(6).all()
-        active_campaigns = Campaign.query.filter_by(status=STATUS_ACTIVE).all()
+        active_campaigns = Campaign.currently_open()
 
         return render_template(
             "dashboard.html",

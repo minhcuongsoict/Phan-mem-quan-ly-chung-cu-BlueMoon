@@ -26,7 +26,7 @@ from app.models import (
     db,
 )
 from app.modules.reports import reports_bp
-from app.utils import build_excel_bytes, log_audit, parse_date, parse_int
+from app.utils import build_excel_bytes, log_audit, parse_date, parse_int, summarize_campaign_allocations
 
 
 def _calc_age(dob: date, ref_date: date | None = None) -> int:
@@ -131,13 +131,13 @@ def index():
                 allocs = allocs.filter(Payment.paid_at <= datetime.combine(d_c_to, datetime.max.time()))
             alloc_list = allocs.order_by(Payment.paid_at.desc()).all()
 
-            apts_joined = len({a.payment.apartment_id for a in alloc_list})
+            apts_joined, total_amount = summarize_campaign_allocations(alloc_list)
             campaign_stats.append(
                 {
                     "campaign": c,
                     "apts_joined": apts_joined,
                     "total_occupied": total_occupied,
-                    "total_amount": sum(a.allocated_amount for a in alloc_list),
+                    "total_amount": total_amount,
                 }
             )
             for a in alloc_list:
