@@ -325,7 +325,7 @@ def fee_notices(period_id: int):
     all_apts_in_period = sorted(by_apt.keys(), key=lambda a: (a.floor, a.code))
     target_apts = [a for a in all_apts_in_period if a.id == apt_id] if apt_id else all_apts_in_period
 
-    open_campaigns = [c for c in Campaign.query.filter_by(status=STATUS_ACTIVE).all() if c.is_open_for_donation]
+    open_campaigns = Campaign.currently_open()
 
     notices = []
     for apt in target_apts:
@@ -394,7 +394,7 @@ def campaigns():
                 db.session.flush()
                 log_audit(user.id, "CREATE_CAMPAIGN", "campaigns", camp.id, new_value=name)
                 db.session.commit()
-                flash(f"Đã mở đợt đóng góp '{name}'.", "success")
+                flash(f"Đã tạo đợt đóng góp '{name}'.", "success")
 
         elif action == "toggle":
             camp_id = parse_int(request.form.get("campaign_id"), 0)

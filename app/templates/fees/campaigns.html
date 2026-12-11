@@ -23,6 +23,8 @@
         <div class="bm-card-title">{{ c.name }}</div>
         {% if c.is_open_for_donation %}
           <span class="bm-badge bm-badge-green">Đang vận động</span>
+        {% elif c.status == 'ACTIVE' and not c.has_started %}
+          <span class="bm-badge bm-badge-amber">Chưa bắt đầu</span>
         {% elif c.is_expired and c.status == 'ACTIVE' %}
           <span class="bm-badge bm-badge-amber">Đã hết hạn</span>
         {% else %}

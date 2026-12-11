@@ -27,7 +27,6 @@ from app.models import (
     ROLE_ACCOUNTANT,
     ROLE_ADMIN,
     ROLE_TREASURER,
-    STATUS_ACTIVE,
     User,
     db,
 )
@@ -228,7 +227,7 @@ def collect():
                     camp_obj = db.session.get(Campaign, cid)
                     if not camp_obj or not camp_obj.is_open_for_donation:
                         flash(
-                            f"Đợt vận động '{camp_obj.name if camp_obj else cid_str}' đã kết thúc hoặc đã đóng.",
+                            f"Đợt vận động '{camp_obj.name if camp_obj else cid_str}' không nhận đóng góp. Vui lòng chọn quỹ đang mở trong thời hạn vận động.",
                             "danger",
                         )
                         return redirect(url_for("payments.collect", apt_id=apt.id))
@@ -286,7 +285,7 @@ def collect():
         )
         version_token = ",".join(f"{i.id}:{i.version}" for i in unpaid_invoices)
 
-    open_campaigns = [c for c in Campaign.query.filter_by(status=STATUS_ACTIVE).all() if c.is_open_for_donation]
+    open_campaigns = Campaign.currently_open()
     recent_payments = Payment.query.order_by(Payment.paid_at.desc()).limit(10).all()
 
     return render_template(
