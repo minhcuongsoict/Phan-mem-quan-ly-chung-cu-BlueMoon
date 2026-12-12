@@ -1,20 +1,21 @@
 {% extends "base.html" %}
-{% block title %}Xem trước Import Excel — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state %}
+{% block title %}Xem trước nhập Excel — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+<div class="bm-page-header">
   <div>
-    <a href="{{ url_for('residents.apartments') }}" class="small text-decoration-none text-muted"><i class="bi bi-arrow-left"></i> Hủy và quay lại danh sách</a>
-    <h1 class="bm-page-title mt-1">Xem trước dữ liệu Import Excel (US-26)</h1>
+    <a href="{{ url_for('residents.apartments') }}" class="small text-decoration-none text-muted"><i class="bi bi-arrow-left"></i> Hủy và quay lại danh sách căn hộ</a>
+    <h1 class="bm-page-title mt-1">Xem trước dữ liệu nhập Excel</h1>
     <div class="bm-page-subtitle">
-      Hợp lệ: <strong class="text-success">{{ valid_rows|length }}</strong> dòng ·
-      Nghi trùng khác dấu: <strong class="text-warning">{{ suspected_rows|length }}</strong> dòng ·
-      Lỗi / Trùng mã: <strong class="text-danger">{{ error_rows|length }}</strong> dòng
+      Hợp lệ: <strong class="text-success">{{ valid_rows|length }}</strong> ·
+      Nghi trùng khác dấu: <strong class="text-warning">{{ suspected_rows|length }}</strong> ·
+      Lỗi / Trùng mã: <strong class="text-danger">{{ error_rows|length }}</strong>
     </div>
   </div>
   {% if error_rows or suspected_rows %}
-  <a href="{{ url_for('residents.export_import_errors') }}" class="bm-pill-btn bm-pill-amber">
-    <i class="bi bi-file-earmark-excel"></i> Xuất danh sách dòng lỗi (.xlsx)
+  <a href="{{ url_for('residents.export_import_errors') }}" class="bm-pill-btn bm-pill-amber" data-bm-download="Đang xuất danh sách dòng lỗi...">
+    <i class="bi bi-file-earmark-excel"></i> Xuất dòng lỗi (.xlsx)
   </a>
   {% endif %}
 </div>
@@ -33,8 +34,8 @@
             <th>Dòng</th>
             <th>Mã căn</th>
             <th>Tầng / Loại / m²</th>
-            <th>Chủ hộ trong file</th>
-            <th>Cảnh báo chi tiết</th>
+            <th>Chủ hộ trong tệp</th>
+            <th>Cảnh báo</th>
           </tr>
         </thead>
         <tbody>
@@ -43,7 +44,7 @@
             <td><input type="checkbox" name="approve_suspect" value="{{ r.row_no }}" class="form-check-input"></td>
             <td>#{{ r.row_no }}</td>
             <td class="fw-semibold">{{ r.code }}</td>
-            <td>T{{ r.floor }} · {{ r.unit_type }} · {{ r.area_m2 }}m²</td>
+            <td>T{{ r.floor }} · {{ r.unit_type|status_label }} · {{ r.area_m2 }}m²</td>
             <td>{{ r.owner_name }}</td>
             <td class="text-warning">{{ r.reason }}</td>
           </tr>
@@ -56,7 +57,7 @@
 
   {% if error_rows %}
   <div class="bm-card mb-4 border-danger">
-    <h5 class="fw-bold text-danger mb-2"><i class="bi bi-x-circle me-2"></i>Các dòng bị từ chối nhập ({{ error_rows|length }})</h5>
+    <h5 class="fw-bold text-danger mb-2"><i class="bi bi-x-circle me-2"></i>Các dòng bị từ chối ({{ error_rows|length }})</h5>
     <div class="table-responsive">
       <table class="table bm-table">
         <thead>
@@ -65,7 +66,7 @@
             <th>Mã căn</th>
             <th>Tầng / Diện tích</th>
             <th>Chủ hộ</th>
-            <th>Nguyên nhân lỗi</th>
+            <th>Nguyên nhân</th>
           </tr>
         </thead>
         <tbody>
@@ -111,17 +112,21 @@
             <td>{{ r.phone or '—' }}</td>
           </tr>
           {% else %}
-          <tr><td colspan="7" class="text-center text-muted py-3">Không có dòng mới hợp lệ hoàn toàn.</td></tr>
+          <tr>
+            <td colspan="7" class="p-0">
+              {{ empty_state('bi-file-earmark-excel', 'Không có dòng mới hợp lệ', 'Vui lòng kiểm tra các dòng lỗi hoặc cảnh báo ở phía trên.') }}
+            </td>
+          </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
   </div>
 
-  <div class="d-flex justify-content-end gap-2">
-    <a href="{{ url_for('residents.apartments') }}" class="btn btn-light border">Hủy bỏ</a>
+  <div class="d-flex flex-wrap justify-content-end gap-2">
+    <a href="{{ url_for('residents.apartments') }}" class="btn btn-bm-secondary">Hủy bỏ</a>
     <button type="submit" class="btn btn-bm-primary" {{ 'disabled' if not valid_rows and not suspected_rows else '' }}>
-      <i class="bi bi-check2-all"></i> Xác nhận lưu dữ liệu hợp lệ
+      <i class="bi bi-check2-all"></i> Xác nhận lưu dữ liệu
     </button>
   </div>
 </form>

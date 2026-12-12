@@ -31,7 +31,7 @@ from app.models import (
     db,
 )
 from app.modules.payments import payments_bp
-from app.utils import build_excel_bytes, log_audit, parse_date, parse_int, strip_accents
+from app.utils import build_excel_bytes, log_audit, paginate_items, parse_date, parse_int, sort_items, strip_accents
 
 FINANCIAL_AUDIT_TABLES = (
     "payments",
@@ -141,7 +141,7 @@ def collect():
 
                 if amount > total_debt:
                     flash(
-                        f"Từ chối nộp vượt: v1.0 không nhận nộp dư/trả trước. Tổng nợ hiện tại là {total_debt:,} đ.",
+                        f"Số tiền thu vượt quá tổng công nợ hiện tại ({total_debt:,} đ). Hệ thống không nhận nộp dư.",
                         "danger",
                     )
                     return redirect(url_for("payments.collect", apt_id=apt.id))
@@ -279,6 +279,8 @@ def collect():
     unpaid_invoices = []
     version_token = ""
     debt_breakdown = {"standard": 0, "parking": 0, "utility": 0}
+    oldest_period_debt = 0
+    oldest_period_month = ""
     if selected_apt:
         unpaid_invoices = (
             Invoice.query.join(BillingPeriod)
@@ -287,6 +289,13 @@ def collect():
             .all()
         )
         version_token = ",".join(f"{i.id}:{i.version}" for i in unpaid_invoices)
+        if unpaid_invoices:
+            oldest_period_month = unpaid_invoices[0].billing_period.period_month
+            oldest_period_debt = sum(
+                i.remaining_amount
+                for i in unpaid_invoices
+                if i.billing_period.period_month == oldest_period_month
+            )
         for inv in unpaid_invoices:
             cat = inv.fee_type.fee_category
             if cat == "PARKING":
@@ -307,6 +316,8 @@ def collect():
         selected_apt=selected_apt,
         unpaid_invoices=unpaid_invoices,
         debt_breakdown=debt_breakdown,
+        oldest_period_debt=oldest_period_debt,
+        oldest_period_month=oldest_period_month,
         version_token=version_token,
         active_campaigns=open_campaigns,
         recent_payments=recent_payments,
@@ -476,8 +487,39 @@ def adjustments():
         flash(f"Đã tạo bút toán điều chỉnh cho phiếu {pay.receipt_no} và tính lại phân bổ chính xác.", "success")
         return redirect(url_for("payments.adjustments"))
 
-    payments = Payment.query.order_by(Payment.paid_at.desc()).all()
-    logs = _query_filtered_audit_logs(user).limit(200).all()
+    pay_q = request.args.get("pay_q", "").strip()
+    pay_sort = request.args.get("sort", "paid_at").strip()
+    pay_dir = request.args.get("dir", "desc").strip()
+    pay_page = parse_int(request.args.get("pay_page"), 1) or 1
+    log_page = parse_int(request.args.get("log_page"), 1) or 1
+
+    all_payments = Payment.query.order_by(Payment.paid_at.desc()).all()
+    if pay_q:
+        pq_clean = strip_accents(pay_q)
+        all_payments = [
+            p
+            for p in all_payments
+            if pq_clean in p.receipt_no.lower()
+            or pq_clean in p.apartment.code.lower()
+            or pq_clean in strip_accents(p.payer_name or p.apartment.current_owner_name or "")
+        ]
+    sorted_payments, active_pay_sort, active_pay_dir = sort_items(
+        all_payments,
+        pay_sort,
+        pay_dir,
+        {
+            "paid_at": lambda p: (p.paid_at, p.id),
+            "receipt_no": lambda p: p.receipt_no,
+            "apt": lambda p: (p.apartment.code, p.paid_at),
+            "amount": lambda p: (p.total_amount, p.id),
+        },
+        default_sort="paid_at",
+        default_dir="desc",
+    )
+    pay_pagination = paginate_items(sorted_payments, page=pay_page, per_page=15)
+
+    all_logs = _query_filtered_audit_logs(user).all()
+    log_pagination = paginate_items(all_logs, page=log_page, per_page=25)
     users = User.query.order_by(User.full_name.asc()).all()
 
     act_query = db.session.query(AuditLog.action)
@@ -488,13 +530,26 @@ def adjustments():
         )
     distinct_actions = [r[0] for r in act_query.distinct().order_by(AuditLog.action).all()]
 
+    req_tab = request.args.get("tab", "").strip().lower()
     default_tab = "audit" if user.role == ROLE_ADMIN else "adjust"
-    active_tab = "audit" if any(request.args.get(k) for k in ("from_date", "to_date", "actor_id", "action_filter", "kw", "tab")) else default_tab
+    if req_tab in ("adjust", "audit"):
+        active_tab = req_tab
+    elif any(request.args.get(k) for k in ("from_date", "to_date", "actor_id", "action_filter", "kw", "log_page")):
+        active_tab = "audit"
+    elif any(request.args.get(k) for k in ("pay_q", "pay_page", "sort")):
+        active_tab = "adjust"
+    else:
+        active_tab = default_tab
 
     return render_template(
         "payments/adjustments.html",
-        payments=payments,
-        logs=logs,
+        payments=pay_pagination["items"],
+        pay_pagination=pay_pagination,
+        pay_q=pay_q,
+        pay_sort=active_pay_sort,
+        pay_dir=active_pay_dir,
+        logs=log_pagination["items"],
+        log_pagination=log_pagination,
         users=users,
         distinct_actions=distinct_actions,
         active_tab=active_tab,

@@ -1,19 +1,19 @@
 {% extends "base.html" %}
-{% from "macros.html" import kpi_card %}
-{% block title %}Hóa đơn Điện · Nước · Internet — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state, kpi_card, pagination_bar, sort_th %}
+{% block title %}Điện · Nước · Internet — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+<div class="bm-page-header">
   <div>
-    <h1 class="bm-page-title">Quản lý Hóa đơn Điện, Nước & Internet (v2.0)</h1>
-    <div class="bm-page-subtitle">Kế toán nhập hoặc cập nhật hóa đơn theo hộ và kỳ từ thông báo nhà cung cấp · Tự động gộp vào bảng kê hộ</div>
+    <h1 class="bm-page-title">Điện · Nước · Internet</h1>
+    <div class="bm-page-subtitle">Quản lý hóa đơn thu hộ từ nhà cung cấp và tự động gộp vào bảng kê hộ</div>
   </div>
   {% if can_edit_fees %}
   <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addUtilityModal">
-    <i class="bi bi-plus-lg"></i> Nhập hóa đơn tiện ích
+    <i class="bi bi-plus-lg"></i> Nhập hóa đơn
   </button>
   {% else %}
-  <span class="bm-badge bm-badge-blue">Chế độ giám sát (Chỉ đọc)</span>
+  <span class="bm-badge bm-badge-blue">Chỉ xem</span>
   {% endif %}
 </div>
 
@@ -25,7 +25,7 @@
     {{ kpi_card("Tổng Tiền nước", service_totals.get('WATER', 0)|vnd, "Theo bộ lọc hiện tại", "bi-droplet", "text-primary") }}
   </div>
   <div class="col-12 col-sm-6 col-xl-3">
-    {{ kpi_card("Tổng Tiền Internet", service_totals.get('INTERNET', 0)|vnd, "Theo bộ lọc hiện tại", "bi-wifi", "text-info") }}
+    {{ kpi_card("Tổng Tiền Internet", service_totals.get('INTERNET', 0)|vnd, "Theo bộ lọc hiện tại", "bi-wifi", "text-primary") }}
   </div>
   <div class="col-12 col-sm-6 col-xl-3">
     {{ kpi_card("Đã thu / Tổng tiện ích", total_paid|vnd, "Trên tổng " ~ total_due|vnd, "bi-check2-circle", "text-success") }}
@@ -33,20 +33,22 @@
 </div>
 
 <form method="get" class="bm-filter-bar">
-  <input type="text" name="q" value="{{ q }}" class="form-control" style="max-width: 240px;" placeholder="Mã HĐ, mã căn, chủ hộ...">
-  <select name="period" class="form-select" style="width: 170px;">
+  <div class="bm-filter-search">
+    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Mã HĐ, mã căn, chủ hộ...">
+  </div>
+  <select name="period" class="form-select bm-filter-select">
     <option value="">Tất cả các kỳ</option>
     {% for m in months %}
       <option value="{{ m }}" {{ 'selected' if period_filter == m else '' }}>{{ m|period_vn }}</option>
     {% endfor %}
   </select>
-  <select name="service_type" class="form-select" style="width: 165px;">
+  <select name="service_type" class="form-select bm-filter-select">
     <option value="">Tất cả dịch vụ</option>
     {% for code, label in service_types.items() %}
       <option value="{{ code }}" {{ 'selected' if service_filter == code else '' }}>{{ label }}</option>
     {% endfor %}
   </select>
-  <select name="status" class="form-select" style="width: 165px;">
+  <select name="status" class="form-select bm-filter-select">
     <option value="">Tất cả trạng thái</option>
     <option value="UNPAID" {{ 'selected' if status_filter == 'UNPAID' else '' }}>Chưa nộp</option>
     <option value="PARTIAL" {{ 'selected' if status_filter == 'PARTIAL' else '' }}>Nộp một phần</option>
@@ -54,30 +56,31 @@
   </select>
   <button type="submit" class="btn btn-bm-primary"><i class="bi bi-funnel"></i> Lọc</button>
   {% if q or period_filter or service_filter or status_filter %}
-    <a href="{{ url_for('fees.utilities') }}" class="btn btn-light border" style="height: 38px;">Xóa lọc</a>
+    <a href="{{ url_for('fees.utilities') }}" class="btn btn-bm-secondary">Xóa lọc</a>
   {% endif %}
 </form>
 
+{% set extra = {'q': q, 'period': period_filter, 'service_type': service_filter, 'status': status_filter, 'sort': sort_key, 'dir': sort_dir} %}
 <div class="bm-table-wrap">
   <div class="table-responsive">
     <table class="table bm-table">
       <thead>
         <tr>
-          <th>Kỳ</th>
-          <th>Căn hộ / Chủ hộ</th>
-          <th>Dịch vụ</th>
-          <th>Mã hóa đơn / Tham chiếu</th>
-          <th>Hạn thanh toán</th>
-          <th class="text-end">Số tiền</th>
+          {{ sort_th('Kỳ', 'period', sort_key, sort_dir, 'fees.utilities', extra) }}
+          {{ sort_th('Căn hộ / Chủ hộ', 'apt', sort_key, sort_dir, 'fees.utilities', extra) }}
+          {{ sort_th('Dịch vụ', 'service', sort_key, sort_dir, 'fees.utilities', extra) }}
+          <th>Mã hóa đơn / NCC</th>
+          {{ sort_th('Hạn nộp', 'due_date', sort_key, sort_dir, 'fees.utilities', extra) }}
+          {{ sort_th('Số tiền', 'amount', sort_key, sort_dir, 'fees.utilities', extra, 'text-end') }}
           <th class="text-end">Đã thu</th>
-          <th>Trạng thái</th>
+          {{ sort_th('Trạng thái', 'status', sort_key, sort_dir, 'fees.utilities', extra) }}
           {% if can_edit_fees %}<th class="text-end">Thao tác</th>{% endif %}
         </tr>
       </thead>
       <tbody>
         {% for b in bills %}
         <tr>
-          <td class="fw-semibold">{{ b.period_month|period_vn }}</td>
+          <td class="fw-semibold text-nowrap">{{ b.period_month|period_vn }}</td>
           <td>
             <div class="fw-semibold">{{ b.apartment.code }}</div>
             <div class="small text-muted">{{ b.apartment.current_owner_name or 'Căn trống' }}</div>
@@ -91,9 +94,9 @@
             <div class="fw-semibold font-monospace">{{ b.bill_ref }}</div>
             <div class="small text-muted">{{ b.provider_name or '—' }}</div>
           </td>
-          <td>{{ b.due_date|date_vn }}</td>
-          <td class="text-end fw-bold">{{ b.amount|vnd }}</td>
-          <td class="text-end text-success fw-semibold">{{ (b.invoice.amount_paid if b.invoice else 0)|vnd }}</td>
+          <td class="text-nowrap">{{ b.due_date|date_vn }}</td>
+          <td class="text-end fw-bold text-nowrap">{{ b.amount|vnd }}</td>
+          <td class="text-end text-success fw-semibold text-nowrap">{{ (b.invoice.amount_paid if b.invoice else 0)|vnd }}</td>
           <td>
             <span class="bm-badge {{ 'bm-badge-green' if b.status == 'PAID' else ('bm-badge-amber' if b.status == 'PARTIAL' else 'bm-badge-red') }}">
               {{ b.status|status_label }}
@@ -110,24 +113,30 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="delete">
                 <input type="hidden" name="bill_id" value="{{ b.id }}">
-                <button type="submit" class="btn btn-outline-danger btn-sm py-1 px-2" onclick="return confirm('Xóa hóa đơn chưa thanh toán này?')" title="Xóa hóa đơn">
+                <button type="submit"
+                        class="bm-pill-btn bm-pill-red py-1 px-2"
+                        data-bm-confirm="Xác nhận xóa hóa đơn {{ b.bill_ref }} chưa thanh toán của căn {{ b.apartment.code }}?"
+                        data-bm-confirm-title="Xóa hóa đơn tiện ích"
+                        data-bm-confirm-variant="danger"
+                        title="Xóa hóa đơn"
+                        aria-label="Xóa hóa đơn {{ b.bill_ref }}">
                   <i class="bi bi-trash"></i>
                 </button>
               </form>
 
-              <div class="modal fade text-start" id="editBillModal{{ b.id }}" tabindex="-1">
-                <div class="modal-dialog">
+              <div class="modal fade text-start" id="editBillModal{{ b.id }}" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                   <form method="post" class="modal-content">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="edit">
                     <input type="hidden" name="bill_id" value="{{ b.id }}">
                     <div class="modal-header">
                       <h5 class="modal-title fw-bold">Cập nhật hóa đơn {{ b.bill_ref }}</h5>
-                      <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                     </div>
                     <div class="modal-body">
                       <div class="row g-2 mb-3">
-                        <div class="col-6">
+                        <div class="col-12 col-sm-6">
                           <label class="form-label fw-medium">Căn hộ</label>
                           <select name="apartment_id" class="form-select" required>
                             {% for a in apartments %}
@@ -135,7 +144,7 @@
                             {% endfor %}
                           </select>
                         </div>
-                        <div class="col-6">
+                        <div class="col-12 col-sm-6">
                           <label class="form-label fw-medium">Loại dịch vụ</label>
                           <select name="service_type" class="form-select" required>
                             {% for code, label in service_types.items() %}
@@ -145,38 +154,38 @@
                         </div>
                       </div>
                       <div class="row g-2 mb-3">
-                        <div class="col-6">
-                          <label class="form-label fw-medium">Kỳ (YYYY-MM)</label>
+                        <div class="col-12 col-sm-6">
+                          <label class="form-label fw-medium">Kỳ hóa đơn</label>
                           <input type="month" name="period_month" class="form-control" value="{{ b.period_month }}" required>
                         </div>
-                        <div class="col-6">
+                        <div class="col-12 col-sm-6">
                           <label class="form-label fw-medium">Ngày đến hạn</label>
                           <input type="date" name="due_date" class="form-control" value="{{ b.due_date.isoformat() }}" required>
                         </div>
                       </div>
                       <div class="row g-2 mb-3">
-                        <div class="col-6">
-                          <label class="form-label fw-medium">Mã hóa đơn / Tham chiếu</label>
+                        <div class="col-12 col-sm-6">
+                          <label class="form-label fw-medium">Mã hóa đơn</label>
                           <input type="text" name="bill_ref" class="form-control" value="{{ b.bill_ref }}" required>
                         </div>
-                        <div class="col-6">
+                        <div class="col-12 col-sm-6">
                           <label class="form-label fw-medium">Nhà cung cấp</label>
                           <input type="text" name="provider_name" class="form-control" value="{{ b.provider_name }}">
                         </div>
                       </div>
                       <div class="row g-2 mb-0">
-                        <div class="col-6">
+                        <div class="col-12 col-sm-6">
                           <label class="form-label fw-medium">Số tiền (VNĐ &gt; 0)</label>
                           <input type="text" name="amount" class="form-control" value="{{ b.amount }}" required>
                         </div>
-                        <div class="col-6">
+                        <div class="col-12 col-sm-6">
                           <label class="form-label fw-medium">Ghi chú</label>
                           <input type="text" name="note" class="form-control" value="{{ b.note }}">
                         </div>
                       </div>
                     </div>
                     <div class="modal-footer">
-                      <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+                      <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
                       <button type="submit" class="btn btn-bm-primary">Lưu cập nhật</button>
                     </div>
                   </form>
@@ -189,27 +198,32 @@
           {% endif %}
         </tr>
         {% else %}
-        <tr><td colspan="{{ 9 if can_edit_fees else 8 }}" class="text-center text-muted py-4">Chưa có hóa đơn tiện ích nào.</td></tr>
+        <tr>
+          <td colspan="{{ 9 if can_edit_fees else 8 }}" class="p-0">
+            {{ empty_state('bi-lightning-charge', 'Chưa có hóa đơn tiện ích phù hợp', 'Thử thay đổi bộ lọc hoặc nhập hóa đơn Điện, Nước, Internet mới.', 'Xóa bộ lọc' if (q or period_filter or service_filter or status_filter) else ('Nhập hóa đơn' if can_edit_fees else ''), url_for('fees.utilities') if (q or period_filter or service_filter or status_filter) else '', '#addUtilityModal' if (not (q or period_filter or service_filter or status_filter) and can_edit_fees) else '') }}
+          </td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {{ pagination_bar(pagination, 'fees.utilities', 'page', extra) }}
 </div>
 
 {% if can_edit_fees %}
-<div class="modal fade" id="addUtilityModal" tabindex="-1">
-  <div class="modal-dialog">
+<div class="modal fade" id="addUtilityModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form method="post" class="modal-content">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Nhập hóa đơn Điện · Nước · Internet</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
       </div>
       <div class="modal-body">
         <div class="row g-2 mb-3">
-          <div class="col-6">
-            <label class="form-label fw-medium">Hộ / Căn hộ</label>
+          <div class="col-12 col-sm-6">
+            <label class="form-label fw-medium">Căn hộ</label>
             <select name="apartment_id" class="form-select" required>
               <option value="">-- Chọn căn hộ --</option>
               {% for a in apartments %}
@@ -217,7 +231,7 @@
               {% endfor %}
             </select>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Loại dịch vụ</label>
             <select name="service_type" class="form-select" required>
               <option value="ELECTRICITY">Tiền điện</option>
@@ -227,38 +241,38 @@
           </div>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
-            <label class="form-label fw-medium">Kỳ hóa đơn (YYYY-MM)</label>
+          <div class="col-12 col-sm-6">
+            <label class="form-label fw-medium">Kỳ hóa đơn</label>
             <input type="month" name="period_month" class="form-control" value="{{ default_period }}" required>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Ngày đến hạn</label>
             <input type="date" name="due_date" class="form-control" value="{{ today_iso }}" required>
           </div>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
-            <label class="form-label fw-medium">Mã hóa đơn / Tham chiếu</label>
+          <div class="col-12 col-sm-6">
+            <label class="form-label fw-medium">Mã hóa đơn</label>
             <input type="text" name="bill_ref" class="form-control" placeholder="VD: EVN-202612-0601" required>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Nhà cung cấp</label>
             <input type="text" name="provider_name" class="form-control" placeholder="EVN / Nước Hà Đông / FPT">
           </div>
         </div>
         <div class="row g-2 mb-0">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Số tiền (VNĐ &gt; 0)</label>
             <input type="text" name="amount" class="form-control" placeholder="VD: 650000" required>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Ghi chú</label>
             <input type="text" name="note" class="form-control" placeholder="Theo thông báo NCC">
           </div>
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
         <button type="submit" class="btn btn-bm-primary">Lưu hóa đơn</button>
       </div>
     </form>

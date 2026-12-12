@@ -50,8 +50,10 @@ from app.utils import (
     format_date_vn,
     format_vnd,
     log_audit,
+    paginate_items,
     parse_date,
     parse_int,
+    sort_items,
     strip_accents,
     summarize_campaign_allocations,
 )
@@ -469,6 +471,10 @@ def billing_periods():
             )
         return redirect(url_for("fees.billing_periods"))
 
+    sort_key = request.args.get("sort", "period").strip()
+    sort_dir = request.args.get("dir", "desc").strip()
+    page = parse_int(request.args.get("page"), 1) or 1
+
     periods = BillingPeriod.query.order_by(BillingPeriod.period_month.desc()).all()
     period_stats = []
     for bp in periods:
@@ -492,7 +498,28 @@ def billing_periods():
                 "remaining": max(0, total_due - total_paid),
             }
         )
-    return render_template("fees/billing_periods.html", period_stats=period_stats, can_edit_fees=can_edit_fees)
+    sorted_stats, active_sort, active_dir = sort_items(
+        period_stats,
+        sort_key,
+        sort_dir,
+        {
+            "period": lambda r: r["period"].period_month,
+            "due_date": lambda r: r["period"].due_date,
+            "total_due": lambda r: r["total_due"],
+            "remaining": lambda r: r["remaining"],
+        },
+        default_sort="period",
+        default_dir="desc",
+    )
+    pagination = paginate_items(sorted_stats, page=page, per_page=12)
+    return render_template(
+        "fees/billing_periods.html",
+        period_stats=pagination["items"],
+        pagination=pagination,
+        sort_key=active_sort,
+        sort_dir=active_dir,
+        can_edit_fees=can_edit_fees,
+    )
 
 
 @fees_bp.route("/utilities", methods=["GET", "POST"])
@@ -709,6 +736,9 @@ def utilities():
     service_filter = request.args.get("service_type", "").strip().upper()
     status_filter = request.args.get("status", "").strip().upper()
     q = request.args.get("q", "").strip()
+    sort_key = request.args.get("sort", "period").strip()
+    sort_dir = request.args.get("dir", "desc").strip()
+    page = parse_int(request.args.get("page"), 1) or 1
 
     query = UtilityBill.query.join(Apartment)
     if period_filter:
@@ -740,6 +770,23 @@ def utilities():
         if b.invoice:
             total_paid += b.invoice.amount_paid
 
+    sorted_bills, active_sort, active_dir = sort_items(
+        bills,
+        sort_key,
+        sort_dir,
+        {
+            "period": lambda b: (b.period_month, b.apartment.code, b.service_type),
+            "apt": lambda b: (b.apartment.floor, b.apartment.code, b.period_month),
+            "service": lambda b: (b.service_type, b.period_month, b.apartment.code),
+            "due_date": lambda b: (b.due_date, b.id),
+            "amount": lambda b: (b.amount, b.id),
+            "status": lambda b: (0 if b.status == INV_UNPAID else (1 if b.status == INV_PARTIAL else 2), b.period_month),
+        },
+        default_sort="period",
+        default_dir="desc",
+    )
+    pagination = paginate_items(sorted_bills, page=page, per_page=15)
+
     periods = BillingPeriod.query.order_by(BillingPeriod.period_month.desc()).all()
     distinct_bill_months = sorted(
         {r[0] for r in db.session.query(UtilityBill.period_month).distinct().all()}
@@ -751,7 +798,8 @@ def utilities():
 
     return render_template(
         "fees/utilities.html",
-        bills=bills,
+        bills=pagination["items"],
+        pagination=pagination,
         apartments=apartments_list,
         service_types=UTILITY_SERVICE_LABELS,
         months=distinct_bill_months,
@@ -760,6 +808,8 @@ def utilities():
         service_filter=service_filter,
         status_filter=status_filter,
         q=q,
+        sort_key=active_sort,
+        sort_dir=active_dir,
         service_totals=service_totals,
         total_due=total_due,
         total_paid=total_paid,

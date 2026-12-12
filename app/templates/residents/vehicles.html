@@ -1,19 +1,19 @@
 {% extends "base.html" %}
-{% from "macros.html" import kpi_card %}
-{% block title %}Quản lý Phương tiện gửi xe — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state, kpi_card, pagination_bar, sort_th %}
+{% block title %}Phương tiện gửi xe — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+<div class="bm-page-header">
   <div>
-    <h1 class="bm-page-title">Quản lý Phương tiện gửi xe theo hộ (v2.0)</h1>
-    <div class="bm-page-subtitle">Xe máy: 70.000 đ/xe/tháng · Ô tô: 1.200.000 đ/xe/tháng · Ngừng sử dụng không ảnh hưởng các kỳ đã phát hành</div>
+    <h1 class="bm-page-title">Phương tiện gửi xe</h1>
+    <div class="bm-page-subtitle">Xe máy: 70.000 đ/tháng · Ô tô: 1.200.000 đ/tháng · Ngừng sử dụng không ảnh hưởng kỳ đã phát hành</div>
   </div>
   {% if can_manage %}
   <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addVehicleModal">
-    <i class="bi bi-plus-lg"></i> Đăng ký phương tiện mới
+    <i class="bi bi-plus-lg"></i> Đăng ký phương tiện
   </button>
   {% else %}
-  <span class="bm-badge bm-badge-blue">Chế độ giám sát / đối soát (Chỉ đọc)</span>
+  <span class="bm-badge bm-badge-blue">Chỉ xem</span>
   {% endif %}
 </div>
 
@@ -25,24 +25,26 @@
     {{ kpi_card("Ô tô đang sử dụng", active_cars ~ " xe", "Đơn giá chuẩn: 1.200.000 đ/xe/tháng", "bi-car-front", "text-success") }}
   </div>
   <div class="col-12 col-sm-4">
-    {{ kpi_card("Dự kiến phí gửi xe/tháng", est_monthly|vnd, "Tính theo số xe đang sử dụng", "bi-cash-stack", "text-info") }}
+    {{ kpi_card("Dự kiến phí gửi xe/tháng", est_monthly|vnd, "Tính theo số xe đang sử dụng", "bi-cash-stack", "text-primary") }}
   </div>
 </div>
 
 <form method="get" class="bm-filter-bar">
-  <input type="text" name="q" value="{{ q }}" class="form-control" style="max-width: 260px;" placeholder="Biển số, mã căn, chủ hộ...">
-  <select name="vehicle_type" class="form-select" style="width: 165px;">
+  <div class="bm-filter-search">
+    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Biển số, mã căn, chủ hộ...">
+  </div>
+  <select name="vehicle_type" class="form-select bm-filter-select">
     <option value="">Tất cả loại xe</option>
     {% for code, label in vehicle_types.items() %}
       <option value="{{ code }}" {{ 'selected' if vtype_filter == code else '' }}>{{ label }}</option>
     {% endfor %}
   </select>
-  <select name="status" class="form-select" style="width: 175px;">
+  <select name="status" class="form-select bm-filter-select">
     <option value="">Tất cả trạng thái</option>
     <option value="ACTIVE" {{ 'selected' if status_filter == 'ACTIVE' else '' }}>Đang sử dụng</option>
     <option value="INACTIVE" {{ 'selected' if status_filter == 'INACTIVE' else '' }}>Ngừng sử dụng</option>
   </select>
-  <select name="apt_id" class="form-select" style="width: 190px;">
+  <select name="apt_id" class="form-select bm-filter-select">
     <option value="">Tất cả căn hộ</option>
     {% for a in apartments %}
       <option value="{{ a.id }}" {{ 'selected' if apt_filter == a.id else '' }}>{{ a.code }} — {{ a.current_owner_name or 'Trống' }}</option>
@@ -50,21 +52,22 @@
   </select>
   <button type="submit" class="btn btn-bm-primary"><i class="bi bi-funnel"></i> Lọc</button>
   {% if q or vtype_filter or status_filter or apt_filter %}
-    <a href="{{ url_for('residents.vehicles') }}" class="btn btn-light border" style="height: 38px;">Xóa lọc</a>
+    <a href="{{ url_for('residents.vehicles') }}" class="btn btn-bm-secondary">Xóa lọc</a>
   {% endif %}
 </form>
 
+{% set extra = {'q': q, 'vehicle_type': vtype_filter, 'status': status_filter, 'apt_id': apt_filter or '', 'sort': sort_key, 'dir': sort_dir} %}
 <div class="bm-table-wrap">
   <div class="table-responsive">
     <table class="table bm-table">
       <thead>
         <tr>
-          <th>Căn hộ / Chủ hộ</th>
-          <th>Loại xe</th>
-          <th>Biển số</th>
+          {{ sort_th('Căn hộ / Chủ hộ', 'apt', sort_key, sort_dir, 'residents.vehicles', extra) }}
+          {{ sort_th('Loại xe', 'type', sort_key, sort_dir, 'residents.vehicles', extra) }}
+          {{ sort_th('Biển số', 'plate', sort_key, sort_dir, 'residents.vehicles', extra) }}
           <th>Nhãn hiệu / Màu</th>
-          <th>Ngày đăng ký</th>
-          <th>Trạng thái</th>
+          {{ sort_th('Ngày đăng ký', 'registered', sort_key, sort_dir, 'residents.vehicles', extra) }}
+          {{ sort_th('Trạng thái', 'status', sort_key, sort_dir, 'residents.vehicles', extra) }}
           <th>Ghi chú</th>
           {% if can_manage %}<th class="text-end">Thao tác</th>{% endif %}
         </tr>
@@ -78,12 +81,12 @@
           </td>
           <td>
             <span class="bm-badge {{ 'bm-badge-blue' if v.vehicle_type == 'MOTORBIKE' else 'bm-badge-purple' }}">
-              <i class="bi {{ 'bi-bicycle' if v.vehicle_type == 'MOTORBIKE' else 'bi-car-front' }} me-1"></i>{{ v.vehicle_type_label }}
+              <i class="bi {{ 'bi-bicycle' if v.vehicle_type == 'MOTORBIKE' else 'bi-car-front' }}"></i> {{ v.vehicle_type_label }}
             </span>
           </td>
           <td class="fw-bold font-monospace">{{ v.license_plate }}</td>
           <td class="text-muted">{{ v.brand_color or '—' }}</td>
-          <td>
+          <td class="text-nowrap">
             <div>{{ v.registered_date|date_vn }}</div>
             {% if v.deactivated_date %}
               <div class="small text-muted">Ngừng: {{ v.deactivated_date|date_vn }}</div>
@@ -109,15 +112,15 @@
               </form>
             {% endif %}
 
-            <div class="modal fade text-start" id="editVehModal{{ v.id }}" tabindex="-1">
-              <div class="modal-dialog">
+            <div class="modal fade text-start" id="editVehModal{{ v.id }}" tabindex="-1" aria-hidden="true">
+              <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                 <form method="post" class="modal-content">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="action" value="edit">
                   <input type="hidden" name="vehicle_id" value="{{ v.id }}">
                   <div class="modal-header">
                     <h5 class="modal-title fw-bold">Cập nhật phương tiện: {{ v.license_plate }}</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                   </div>
                   <div class="modal-body">
                     <div class="mb-3">
@@ -129,7 +132,7 @@
                       </select>
                     </div>
                     <div class="row g-2 mb-3">
-                      <div class="col-6">
+                      <div class="col-12 col-sm-6">
                         <label class="form-label fw-medium">Loại phương tiện</label>
                         <select name="vehicle_type" class="form-select" required>
                           {% for code, label in vehicle_types.items() %}
@@ -137,17 +140,17 @@
                           {% endfor %}
                         </select>
                       </div>
-                      <div class="col-6">
+                      <div class="col-12 col-sm-6">
                         <label class="form-label fw-medium">Biển số xe</label>
                         <input type="text" name="license_plate" class="form-control" value="{{ v.license_plate }}" required>
                       </div>
                     </div>
                     <div class="row g-2 mb-3">
-                      <div class="col-6">
+                      <div class="col-12 col-sm-6">
                         <label class="form-label fw-medium">Nhãn hiệu / Màu sắc</label>
                         <input type="text" name="brand_color" class="form-control" value="{{ v.brand_color }}">
                       </div>
-                      <div class="col-6">
+                      <div class="col-12 col-sm-6">
                         <label class="form-label fw-medium">Ngày đăng ký</label>
                         <input type="date" name="registered_date" class="form-control" value="{{ v.registered_date.isoformat() }}" required>
                       </div>
@@ -158,7 +161,7 @@
                     </div>
                   </div>
                   <div class="modal-footer">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+                    <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
                     <button type="submit" class="btn btn-bm-primary">Lưu thay đổi</button>
                   </div>
                 </form>
@@ -166,15 +169,15 @@
             </div>
 
             {% if v.status == 'ACTIVE' %}
-            <div class="modal fade text-start" id="deactVehModal{{ v.id }}" tabindex="-1">
-              <div class="modal-dialog">
+            <div class="modal fade text-start" id="deactVehModal{{ v.id }}" tabindex="-1" aria-hidden="true">
+              <div class="modal-dialog modal-dialog-centered">
                 <form method="post" class="modal-content">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="action" value="deactivate">
                   <input type="hidden" name="vehicle_id" value="{{ v.id }}">
                   <div class="modal-header">
-                    <h5 class="modal-title fw-bold">Ngừng sử dụng phương tiện {{ v.license_plate }}</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <h5 class="modal-title fw-bold">Ngừng sử dụng xe {{ v.license_plate }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                   </div>
                   <div class="modal-body">
                     <div class="mb-3">
@@ -187,8 +190,8 @@
                     </div>
                   </div>
                   <div class="modal-footer">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
-                    <button type="submit" class="btn btn-warning">Xác nhận ngừng sử dụng</button>
+                    <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-warning">Xác nhận ngừng dùng</button>
                   </div>
                 </form>
               </div>
@@ -198,26 +201,31 @@
           {% endif %}
         </tr>
         {% else %}
-        <tr><td colspan="{{ 8 if can_manage else 7 }}" class="text-center text-muted py-4">Chưa có phương tiện nào phù hợp bộ lọc.</td></tr>
+        <tr>
+          <td colspan="{{ 8 if can_manage else 7 }}" class="p-0">
+            {{ empty_state('bi-car-front', 'Chưa có phương tiện phù hợp', 'Thử thay đổi bộ lọc hoặc đăng ký phương tiện gửi xe mới cho hộ.', 'Xóa bộ lọc' if (q or vtype_filter or status_filter or apt_filter) else ('Đăng ký phương tiện' if can_manage else ''), url_for('residents.vehicles') if (q or vtype_filter or status_filter or apt_filter) else '', '#addVehicleModal' if (not (q or vtype_filter or status_filter or apt_filter) and can_manage) else '') }}
+          </td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {{ pagination_bar(pagination, 'residents.vehicles', 'page', extra) }}
 </div>
 
 {% if can_manage %}
-<div class="modal fade" id="addVehicleModal" tabindex="-1">
-  <div class="modal-dialog">
+<div class="modal fade" id="addVehicleModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form method="post" class="modal-content">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Đăng ký phương tiện mới</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
       </div>
       <div class="modal-body">
         <div class="mb-3">
-          <label class="form-label fw-medium">Hộ / Căn hộ sở hữu</label>
+          <label class="form-label fw-medium">Căn hộ sở hữu</label>
           <select name="apartment_id" class="form-select" required>
             <option value="">-- Chọn căn hộ --</option>
             {% for a in apartments %}
@@ -226,24 +234,24 @@
           </select>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Loại phương tiện</label>
             <select name="vehicle_type" class="form-select" required>
               <option value="MOTORBIKE">Xe máy (70.000 đ/tháng)</option>
               <option value="CAR">Ô tô (1.200.000 đ/tháng)</option>
             </select>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Biển số xe</label>
             <input type="text" name="license_plate" class="form-control" placeholder="VD: 29B1-12345" required>
           </div>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Nhãn hiệu / Màu sắc</label>
             <input type="text" name="brand_color" class="form-control" placeholder="VD: Honda Vision - Trắng">
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Ngày đăng ký</label>
             <input type="date" name="registered_date" class="form-control" value="{{ today_iso }}" required>
           </div>
@@ -254,7 +262,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
         <button type="submit" class="btn btn-bm-primary">Lưu phương tiện</button>
       </div>
     </form>

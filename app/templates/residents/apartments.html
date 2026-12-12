@@ -1,48 +1,66 @@
 {% extends "base.html" %}
-{% block title %}Quản lý Căn hộ 30 tầng — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state, pagination_bar %}
+{% block title %}Căn hộ — BlueMoon{% endblock %}
 
 {% block content %}
-<div>
-  <h1 class="bm-page-title">Danh mục căn hộ 30 tầng (SCR-04)</h1>
-  <div class="bm-page-subtitle">{{ apartments|length }} căn hộ / kiot / tầng đế / penthouse</div>
-</div>
-
-<form method="get" class="bm-filter-bar">
-  <div style="min-width: 210px; flex: 1; max-width: 260px;">
-    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Tìm mã căn, chủ hộ không dấu...">
+<div class="bm-page-header">
+  <div>
+    <h1 class="bm-page-title">Căn hộ</h1>
+    <div class="bm-page-subtitle">{{ pagination.total }} căn hộ, kiot, tầng đế và penthouse (30 tầng)</div>
   </div>
-  <select name="floor" class="form-select" style="width: 130px;" onchange="this.form.submit()">
-    <option value="">Tất cả tầng</option>
-    {% for fl in range(1, 31) %}
-      <option value="{{ fl }}" {{ 'selected' if floor_filter == fl else '' }}>Tầng {{ fl }}</option>
-    {% endfor %}
-  </select>
-  <select name="unit_type" class="form-select" style="width: 185px;" onchange="this.form.submit()">
-    <option value="">Tất cả loại căn</option>
-    {% for code, label in unit_types.items() %}
-      <option value="{{ code }}" {{ 'selected' if unit_type == code else '' }}>{{ label }}</option>
-    {% endfor %}
-  </select>
-  <select name="status" class="form-select" style="width: 165px;" onchange="this.form.submit()">
-    <option value="">Tất cả trạng thái</option>
-    <option value="OCCUPIED" {{ 'selected' if status == 'OCCUPIED' else '' }}>Đang có hộ ở</option>
-    <option value="VACANT" {{ 'selected' if status == 'VACANT' else '' }}>Căn trống</option>
-  </select>
-  <button type="submit" class="btn btn-light border" style="height: 38px;">Lọc</button>
-
   {% if can_manage %}
-  <div class="ms-auto d-flex gap-2">
-    <button type="button" class="btn btn-light border" style="height: 38px;" data-bs-toggle="modal" data-bs-target="#importModal">
-      <i class="bi bi-file-earmark-excel text-success me-1"></i> Import Excel
+  <div class="d-flex flex-wrap gap-2">
+    <button type="button" class="btn btn-bm-secondary" data-bs-toggle="modal" data-bs-target="#importModal">
+      <i class="bi bi-file-earmark-excel text-success"></i> Nhập Excel
     </button>
     <button type="button" class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addAptModal">
       <i class="bi bi-plus-lg"></i> Thêm căn hộ
     </button>
   </div>
+  {% else %}
+  <span class="bm-badge bm-badge-blue">Chỉ xem</span>
+  {% endif %}
+</div>
+
+<form method="get" class="bm-filter-bar">
+  <div class="bm-filter-search">
+    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Tìm mã căn, chủ hộ, SĐT...">
+  </div>
+  <select name="floor" class="form-select bm-filter-select" style="flex-basis: 130px;" onchange="this.form.submit()">
+    <option value="">Tất cả tầng</option>
+    {% for fl in range(1, 31) %}
+      <option value="{{ fl }}" {{ 'selected' if floor_filter == fl else '' }}>Tầng {{ fl }}</option>
+    {% endfor %}
+  </select>
+  <select name="unit_type" class="form-select bm-filter-select" onchange="this.form.submit()">
+    <option value="">Tất cả loại căn</option>
+    {% for code, label in unit_types.items() %}
+      <option value="{{ code }}" {{ 'selected' if unit_type == code else '' }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="status" class="form-select bm-filter-select" onchange="this.form.submit()">
+    <option value="">Tất cả trạng thái</option>
+    <option value="OCCUPIED" {{ 'selected' if status == 'OCCUPIED' else '' }}>Đang có hộ ở</option>
+    <option value="VACANT" {{ 'selected' if status == 'VACANT' else '' }}>Căn trống</option>
+  </select>
+  <select name="sort" class="form-select bm-filter-select" onchange="this.form.submit()">
+    <option value="floor_code" {{ 'selected' if sort_key == 'floor_code' else '' }}>Sắp xếp: Tầng &amp; Mã căn</option>
+    <option value="code" {{ 'selected' if sort_key == 'code' else '' }}>Sắp xếp: Mã căn</option>
+    <option value="area" {{ 'selected' if sort_key == 'area' else '' }}>Sắp xếp: Diện tích</option>
+    <option value="debt" {{ 'selected' if sort_key == 'debt' else '' }}>Sắp xếp: Công nợ</option>
+  </select>
+  <select name="dir" class="form-select bm-filter-select" style="flex-basis: 120px; min-width: 110px;" onchange="this.form.submit()">
+    <option value="asc" {{ 'selected' if sort_dir == 'asc' else '' }}>Tăng dần</option>
+    <option value="desc" {{ 'selected' if sort_dir == 'desc' else '' }}>Giảm dần</option>
+  </select>
+  <button type="submit" class="btn btn-bm-secondary"><i class="bi bi-funnel"></i> Lọc</button>
+  {% if q or floor_filter or unit_type or status %}
+    <a href="{{ url_for('residents.apartments') }}" class="btn btn-bm-secondary">Xóa lọc</a>
   {% endif %}
 </form>
 
-<div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+{% if apartments %}
+<div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3 mb-3">
   {% for apt in apartments %}
   <div class="col">
     <div class="bm-card h-100 d-flex flex-column">
@@ -53,7 +71,7 @@
             {{ apt.status|status_label }}
           </span>
           {% if can_manage %}
-          <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1" title="Sửa căn hộ" data-bs-toggle="modal" data-bs-target="#editAptModal{{ apt.id }}">
+          <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1" title="Sửa căn hộ" data-bs-toggle="modal" data-bs-target="#editAptModal{{ apt.id }}" aria-label="Sửa căn hộ {{ apt.code }}">
             <i class="bi bi-pencil-square"></i>
           </button>
           {% endif %}
@@ -63,7 +81,7 @@
 
       <div class="bm-card-meta">
         <i class="bi bi-person text-warning"></i>
-        <span>{{ apt.current_owner_name or 'Chưa có chủ hộ' }} <span class="text-muted">(Chủ hộ)</span></span>
+        <span>{{ apt.current_owner_name or 'Chưa có chủ hộ' }}</span>
       </div>
       <div class="bm-card-meta">
         <i class="bi bi-telephone text-primary"></i>
@@ -90,7 +108,7 @@
         {% if can_view_residents %}
         <div class="d-flex gap-2">
           <a href="{{ url_for('residents.apartment_detail', apt_id=apt.id) }}" class="bm-pill-btn bm-pill-blue flex-fill">
-            <i class="bi bi-people"></i> {{ 'Nhân khẩu' if can_manage else 'Xem nhân khẩu & Lịch sử' }}
+            <i class="bi bi-people"></i> {{ 'Nhân khẩu' if can_manage else 'Chi tiết hộ' }}
           </a>
           {% if can_manage %}
           <a href="{{ url_for('residents.apartment_detail', apt_id=apt.id) }}#transfer" class="bm-pill-btn bm-pill-purple flex-fill">
@@ -105,7 +123,7 @@
         </a>
         {% elif current_user.role in ('ADMIN', 'ACCOUNTANT') %}
         <a href="{{ url_for('payments.collect', apt_id=apt.id) }}" class="bm-pill-btn bm-pill-mint w-100">
-          <i class="bi bi-receipt"></i> Tra cứu công nợ căn hộ
+          <i class="bi bi-receipt"></i> Tra cứu công nợ
         </a>
         {% endif %}
       </div>
@@ -113,8 +131,8 @@
   </div>
 
   {% if can_manage %}
-  <div class="modal fade" id="editAptModal{{ apt.id }}" tabindex="-1">
-    <div class="modal-dialog">
+  <div class="modal fade" id="editAptModal{{ apt.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content">
         <form method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -122,15 +140,15 @@
           <input type="hidden" name="apartment_id" value="{{ apt.id }}">
           <div class="modal-header">
             <h5 class="modal-title fw-bold">Sửa thông tin căn hộ {{ apt.code }}</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
           </div>
           <div class="modal-body">
             <div class="row g-2 mb-3">
-              <div class="col-6">
-                <label class="form-label fw-medium">Tầng (1..30)</label>
+              <div class="col-12 col-sm-6">
+                <label class="form-label fw-medium">Tầng (1–30)</label>
                 <input type="number" name="floor" min="1" max="30" class="form-control" value="{{ apt.floor }}" required>
               </div>
-              <div class="col-6">
+              <div class="col-12 col-sm-6">
                 <label class="form-label fw-medium">Diện tích thông thủy (m²)</label>
                 <input type="number" step="0.01" min="0.1" name="area_m2" class="form-control" value="{{ apt.area_m2 }}" required>
               </div>
@@ -147,14 +165,19 @@
               <label class="form-label fw-medium">Số điện thoại liên hệ</label>
               <input type="text" name="phone" class="form-control" value="{{ apt.phone }}">
             </div>
-            <div class="small text-muted">Lưu ý: Sửa diện tích chỉ áp dụng cho các kỳ thu mới, không làm thay đổi số tiền các kỳ đã phát hành.</div>
+            <div class="small text-muted">Sửa diện tích chỉ áp dụng cho các kỳ thu mới, không thay đổi công nợ kỳ đã phát hành.</div>
           </div>
           <div class="modal-footer justify-content-between">
-            <button type="submit" form="delAptForm{{ apt.id }}" class="btn btn-outline-danger btn-sm" onclick="return confirm('Xác nhận xóa căn hộ {{ apt.code }}?')">
+            <button type="submit"
+                    form="delAptForm{{ apt.id }}"
+                    class="bm-pill-btn bm-pill-red py-1 px-2"
+                    data-bm-confirm="Bạn có chắc chắn muốn xóa căn hộ {{ apt.code }}? Thao tác chỉ thực hiện được khi căn hộ chưa phát sinh giao dịch, nhân khẩu hoặc phương tiện."
+                    data-bm-confirm-title="Xác nhận xóa căn hộ"
+                    data-bm-confirm-variant="danger">
               <i class="bi bi-trash"></i> Xóa căn hộ
             </button>
             <div class="d-flex gap-2">
-              <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+              <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
               <button type="submit" class="btn btn-bm-primary">Lưu thay đổi</button>
             </div>
           </div>
@@ -168,37 +191,42 @@
     </div>
   </div>
   {% endif %}
-
-  {% else %}
-  <div class="col-12">
-    <div class="bm-card text-center py-5 text-muted">Không tìm thấy căn hộ nào phù hợp.</div>
-  </div>
   {% endfor %}
 </div>
 
+{% set extra = {'q': q, 'floor': floor_filter or '', 'unit_type': unit_type, 'status': status, 'sort': sort_key, 'dir': sort_dir, 'per_page': per_page} %}
+<div class="bm-table-wrap">
+  {{ pagination_bar(pagination, 'residents.apartments', 'page', extra) }}
+</div>
+{% else %}
+<div class="bm-card">
+  {{ empty_state('bi-buildings', 'Không tìm thấy căn hộ phù hợp', 'Thử thay đổi từ khóa, bộ lọc tầng/loại căn hoặc thêm căn hộ mới.', 'Xóa bộ lọc' if (q or floor_filter or unit_type or status) else ('Thêm căn hộ' if can_manage else ''), url_for('residents.apartments') if (q or floor_filter or unit_type or status) else '', '#addAptModal' if (not (q or floor_filter or unit_type or status) and can_manage) else '') }}
+</div>
+{% endif %}
+
 {% if can_manage %}
-<div class="modal fade" id="addAptModal" tabindex="-1">
-  <div class="modal-dialog">
+<div class="modal fade" id="addAptModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form method="post" class="modal-content">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Thêm căn hộ mới</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
       </div>
       <div class="modal-body">
         <div class="row g-2 mb-3">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Mã căn hộ</label>
             <input type="text" name="code" class="form-control" placeholder="VD: 1002" required>
           </div>
-          <div class="col-6">
-            <label class="form-label fw-medium">Tầng (1..30)</label>
+          <div class="col-12 col-sm-6">
+            <label class="form-label fw-medium">Tầng (1–30)</label>
             <input type="number" name="floor" class="form-control" min="1" max="30" value="10" required>
           </div>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Loại căn</label>
             <select name="unit_type" class="form-select">
               {% for code, label in unit_types.items() %}
@@ -206,7 +234,7 @@
               {% endfor %}
             </select>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Diện tích (m² &gt; 0)</label>
             <input type="number" step="0.01" min="0.1" name="area_m2" class="form-control" value="80.0" required>
           </div>
@@ -221,34 +249,34 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
         <button type="submit" class="btn btn-bm-primary">Lưu căn hộ</button>
       </div>
     </form>
   </div>
 </div>
 
-<div class="modal fade" id="importModal" tabindex="-1">
-  <div class="modal-dialog">
+<div class="modal fade" id="importModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
     <form action="{{ url_for('residents.import_preview') }}" method="post" enctype="multipart/form-data" class="modal-content">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="modal-header">
-        <h5 class="modal-title fw-bold">Nhập danh sách căn hộ từ Excel (US-26)</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <h5 class="modal-title fw-bold">Nhập danh sách căn hộ từ Excel</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
       </div>
       <div class="modal-body">
-        <p class="small text-muted">Hệ thống sẽ kiểm tra cột bắt buộc, cảnh báo dòng trùng mã hoặc nghi trùng tên khác dấu và cho phép xem trước trước khi lưu:</p>
-        <a href="{{ url_for('residents.download_import_template') }}" class="bm-pill-btn bm-pill-mint mb-3">
-          <i class="bi bi-download"></i> Tải file Excel mẫu (.xlsx)
+        <p class="small text-muted">Hệ thống sẽ kiểm tra cột bắt buộc, cảnh báo dòng trùng và cho xem trước trước khi lưu:</p>
+        <a href="{{ url_for('residents.download_import_template') }}" class="bm-pill-btn bm-pill-mint mb-3" data-bm-download="Đang tải tệp Excel mẫu...">
+          <i class="bi bi-download"></i> Tải tệp mẫu (.xlsx)
         </a>
         <div>
-          <label class="form-label fw-medium">Chọn file .xlsx</label>
+          <label class="form-label fw-medium">Chọn tệp .xlsx</label>
           <input type="file" name="excel_file" accept=".xlsx" class="form-control" required>
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
-        <button type="submit" class="btn btn-bm-primary">Xem trước & Kiểm tra trùng</button>
+        <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
+        <button type="submit" class="btn btn-bm-primary">Xem trước dữ liệu</button>
       </div>
     </form>
   </div>

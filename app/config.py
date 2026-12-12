@@ -22,3 +22,7 @@ class Config:
     SESSION_TIMEOUT_MINUTES = max(1, int(os.getenv("SESSION_TIMEOUT_MINUTES", "30")))
     PERMANENT_SESSION_LIFETIME = timedelta(minutes=SESSION_TIMEOUT_MINUTES)
     BCRYPT_LOG_ROUNDS = 12
+
+    TEMP_PASSWORD_TTL_HOURS = max(1, int(os.getenv("TEMP_PASSWORD_TTL_HOURS", "24")))
+    TEMP_PASSWORD_REVEAL_TTL_SECONDS = max(10, int(os.getenv("TEMP_PASSWORD_REVEAL_TTL_SECONDS", "60")))
+    TEMP_SECRET_DIR = os.path.join(INSTANCE_DIR, ".temp_pw_tokens")

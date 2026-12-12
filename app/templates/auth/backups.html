@@ -1,15 +1,16 @@
 {% extends "base.html" %}
-{% block title %}Sao lưu & Khôi phục CSDL — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state %}
+{% block title %}Sao lưu &amp; Khôi phục — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+<div class="bm-page-header">
   <div>
-    <h1 class="bm-page-title">Sao lưu & Khôi phục Cơ sở dữ liệu (SCR-12)</h1>
-    <div class="bm-page-subtitle">Đảm bảo RPO ≤ 24 giờ · Tự động sao lưu lúc 23:00 hằng ngày (giữ tối thiểu 30 bản gần nhất)</div>
+    <h1 class="bm-page-title">Sao lưu &amp; Khôi phục</h1>
+    <div class="bm-page-subtitle">Sao lưu tự động 23:00 hằng ngày · Giữ tối thiểu 30 bản gần nhất</div>
   </div>
-  <div class="d-flex gap-2">
+  <div class="d-flex flex-wrap gap-2">
     {% if current_user.role == 'ADMIN' %}
-    <a href="{{ url_for('auth.export_sql_dump') }}" class="bm-pill-btn bm-pill-blue">
+    <a href="{{ url_for('auth.export_sql_dump') }}" class="bm-pill-btn bm-pill-blue" data-bm-download="Đang chuẩn bị bản xuất .sql...">
       <i class="bi bi-filetype-sql"></i> Xuất bản .sql
     </a>
     {% endif %}
@@ -17,42 +18,46 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create_backup">
       <button type="submit" class="btn btn-bm-primary">
-        <i class="bi bi-cloud-arrow-down"></i> Sao lưu ngay lên máy chủ
+        <i class="bi bi-cloud-arrow-down"></i> Sao lưu ngay
       </button>
     </form>
   </div>
 </div>
 
 <div class="row g-4 mb-4">
-  <div class="col-lg-7">
+  <div class="col-12 col-lg-7">
     <div class="bm-card h-100">
-      <h5 class="fw-bold mb-2"><i class="bi bi-clock-history text-primary me-2"></i>Lịch tự động sao lưu 23:00 hằng ngày</h5>
+      <h5 class="fw-bold mb-2"><i class="bi bi-clock-history text-primary me-2"></i>Lịch sao lưu tự động 23:00 hằng ngày</h5>
       <p class="small text-muted mb-2">
-        Hệ thống đi kèm script độc lập <code>scripts/backup_db.py</code> sử dụng cơ chế Online Backup an toàn và tự động giữ tối thiểu <strong>30 bản gần nhất</strong>.
+        Script <code>scripts/backup_db.py</code> sao lưu trực tuyến an toàn và tự động lưu giữ tối thiểu <strong>30 bản gần nhất</strong>.
       </p>
-      <div class="p-2 bg-light border rounded small font-monospace">
+      <div class="p-2 bg-light border rounded small font-monospace text-break">
         schtasks /Create /SC DAILY /TN "BlueMoon_Backup_23h" /TR "python scripts\backup_db.py" /ST 23:00
       </div>
     </div>
   </div>
 
-  <div class="col-lg-5">
+  <div class="col-12 col-lg-5">
     <div class="bm-card h-100">
       <h5 class="fw-bold mb-2"><i class="bi bi-arrow-counterclockwise text-warning me-2"></i>Khôi phục từ tệp .db</h5>
       {% if current_user.role == 'ADMIN' %}
       <form method="post" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="restore_upload">
-        <div class="mb-2">
+        <div class="mb-3">
           <input type="file" name="backup_file" accept=".db" class="form-control form-control-sm" required>
         </div>
-        <button type="submit" class="bm-pill-btn bm-pill-amber" onclick="return confirm('Hệ thống sẽ kiểm định toàn vẹn tệp và tự sao lưu bản hiện tại trước khi ghi đè. Tiếp tục?')">
-          <i class="bi bi-upload"></i> Kiểm định & Khôi phục
+        <button type="submit"
+                class="bm-pill-btn bm-pill-amber"
+                data-bm-confirm="Hệ thống sẽ kiểm định toàn vẹn tệp và tự sao lưu bản hiện tại trước khi ghi đè. Tiếp tục khôi phục?"
+                data-bm-confirm-title="Xác nhận khôi phục dữ liệu"
+                data-bm-confirm-variant="warning">
+          <i class="bi bi-upload"></i> Kiểm định &amp; Khôi phục
         </button>
       </form>
       {% else %}
       <div class="small text-muted">
-        Theo NĐ 13/2023/NĐ-CP về bảo vệ dữ liệu CCCD cư dân: Kế toán BQT được phép kích hoạt tạo bản sao lưu trên máy chủ, còn việc tải tệp CSDL thô (<code>.db</code>/<code>.sql</code>) và khôi phục ghi đè chỉ dành cho Trưởng BQT.
+        Kế toán được tạo bản sao lưu trên máy chủ. Quyền tải tệp CSDL thô và khôi phục ghi đè chỉ dành cho Trưởng BQT nhằm bảo vệ dữ liệu cá nhân cư dân.
       </div>
       {% endif %}
     </div>
@@ -64,7 +69,7 @@
     <table class="table bm-table">
       <thead>
         <tr>
-          <th>Tên tệp sao lưu trên máy chủ</th>
+          <th>Tên tệp sao lưu</th>
           <th>Thời gian tạo</th>
           <th>Dung lượng</th>
           <th class="text-end">Thao tác</th>
@@ -76,26 +81,34 @@
           <td class="fw-semibold"><i class="bi bi-database-check text-success me-2"></i>{{ b.name }}</td>
           <td>{{ b.mtime|datetime_vn }}</td>
           <td>{{ b.size_kb }} KB</td>
-          <td class="text-end">
+          <td class="text-end text-nowrap">
             {% if current_user.role == 'ADMIN' %}
-            <a href="{{ url_for('auth.download_backup', filename=b.name) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
+            <a href="{{ url_for('auth.download_backup', filename=b.name) }}" class="bm-pill-btn bm-pill-blue py-1 px-2" data-bm-download="Đang tải tệp sao lưu...">
               <i class="bi bi-download"></i> Tải về
             </a>
             <form method="post" class="d-inline">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="action" value="restore_existing">
               <input type="hidden" name="filename" value="{{ b.name }}">
-              <button type="submit" class="bm-pill-btn bm-pill-amber py-1 px-2" onclick="return confirm('Khôi phục CSDL về thời điểm bản {{ b.name }}?')">
+              <button type="submit"
+                      class="bm-pill-btn bm-pill-amber py-1 px-2"
+                      data-bm-confirm="Khôi phục cơ sở dữ liệu về thời điểm bản {{ b.name }}? Bản hiện tại sẽ được sao lưu dự phòng tự động trước khi ghi đè."
+                      data-bm-confirm-title="Xác nhận khôi phục"
+                      data-bm-confirm-variant="warning">
                 Khôi phục
               </button>
             </form>
             {% else %}
-            <span class="small text-muted">Đã lưu an toàn trên máy chủ</span>
+            <span class="small text-muted">Đã lưu trên máy chủ</span>
             {% endif %}
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="4" class="text-center text-muted py-4">Chưa có bản sao lưu nào. Hãy nhấn "Sao lưu ngay" để tạo bản đầu tiên.</td></tr>
+        <tr>
+          <td colspan="4" class="p-0">
+            {{ empty_state('bi-database', 'Chưa có bản sao lưu nào', 'Nhấn nút "Sao lưu ngay" ở góc trên để tạo bản sao lưu an toàn đầu tiên.') }}
+          </td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>

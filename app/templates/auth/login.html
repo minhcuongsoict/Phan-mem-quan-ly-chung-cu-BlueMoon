@@ -3,36 +3,35 @@
 
 {% block content %}
 <div class="d-flex justify-content-center align-items-center" style="min-height: 75vh;">
-  <div class="bm-card" style="width: 100%; max-width: 430px; padding: 28px;">
+  <div class="bm-card" style="width: 100%; max-width: 420px; padding: 28px;">
     <div class="text-center mb-4">
       <div class="bm-logo-box mx-auto mb-2" style="width: 44px; height: 44px; font-size: 20px;">B</div>
       <h1 class="h4 fw-bold mb-1">Đăng nhập BlueMoon</h1>
-      <div class="text-muted small">Hệ thống Quản lý Thu phí & Cư dân Chung cư</div>
+      <div class="text-muted small">Hệ thống Quản lý Chung cư</div>
     </div>
 
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="mb-3">
-        <label class="form-label fw-medium">Tên đăng nhập</label>
-        <input type="text" name="username" class="form-control" placeholder="Ví dụ: admin, ketoan, thuquy, canbo" required autofocus>
+        <label for="loginUsername" class="form-label fw-medium">Tên đăng nhập</label>
+        <input id="loginUsername" type="text" name="username" class="form-control" placeholder="Nhập tên đăng nhập" autocomplete="username" required autofocus>
       </div>
       <div class="mb-4">
-        <label class="form-label fw-medium">Mật khẩu</label>
+        <label for="loginPassword" class="form-label fw-medium">Mật khẩu</label>
         <div class="input-group">
-          <input type="password" id="loginPassword" name="password" class="form-control" placeholder="Nhập mật khẩu" required>
-          <button class="btn btn-light border" type="button" onclick="const el=document.getElementById('loginPassword'); el.type = el.type==='password' ? 'text' : 'password';">
-            <i class="bi bi-eye"></i> Hiện
+          <input type="password" id="loginPassword" name="password" class="form-control" placeholder="Nhập mật khẩu" autocomplete="current-password" required>
+          <button class="btn btn-light border" type="button" data-bm-toggle-pw="loginPassword" aria-label="Hiện hoặc ẩn mật khẩu">
+            <i class="bi bi-eye"></i> <span data-bm-pw-label>Hiện</span>
           </button>
         </div>
       </div>
-      <button type="submit" class="btn btn-bm-primary w-100 justify-content-center" style="height: 42px;">
+      <button type="submit" class="btn btn-bm-primary w-100 justify-content-center" style="height: 42px;" data-bm-loading-text="Đang đăng nhập...">
         <i class="bi bi-box-arrow-in-right"></i> Đăng nhập
       </button>
     </form>
 
-    <div class="mt-4 pt-3 border-top small text-muted">
-      <div class="fw-semibold mb-1">Tài khoản mẫu (Mật khẩu: <code>BlueMoon@2026</code>):</div>
-      <div><code>admin</code> (Trưởng BQT) · <code>ketoan</code> (Kế toán) · <code>thuquy</code> (Thủ quỹ) · <code>canbo</code> (Quản lý Cư dân)</div>
+    <div class="mt-4 pt-3 border-top small text-muted text-center">
+      Quên mật khẩu? Vui lòng liên hệ Trưởng Ban quản trị để được cấp mật khẩu tạm.
     </div>
   </div>
 </div>

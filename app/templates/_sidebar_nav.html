@@ -1,0 +1,63 @@
+{% set ep = request.endpoint or '' %}
+<a href="{{ url_for('dashboard') }}" class="bm-nav-link {{ 'active' if ep == 'dashboard' else '' }}">
+  <i class="bi bi-house-door"></i><span>Tổng quan</span>
+</a>
+
+<div class="bm-nav-section">Căn hộ &amp; Cư trú</div>
+<a href="{{ url_for('residents.apartments') }}" class="bm-nav-link {{ 'active' if ep.startswith('residents.apartment') or ep.startswith('residents.import') else '' }}">
+  <i class="bi bi-buildings"></i><span>Căn hộ</span>
+</a>
+{% if current_user.role in ('ADMIN', 'STAFF', 'ACCOUNTANT') %}
+<a href="{{ url_for('residents.vehicles') }}" class="bm-nav-link {{ 'active' if ep == 'residents.vehicles' else '' }}">
+  <i class="bi bi-car-front"></i><span>Phương tiện gửi xe</span>
+</a>
+{% endif %}
+{% if current_user.role in ('ADMIN', 'STAFF') %}
+<a href="{{ url_for('residents.temp_residences') }}" class="bm-nav-link {{ 'active' if ep == 'residents.temp_residences' else '' }}">
+  <i class="bi bi-person-badge"></i><span>Tạm trú &amp; Tạm vắng</span>
+</a>
+{% endif %}
+
+{% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
+<div class="bm-nav-section">Thu phí &amp; Quỹ</div>
+<a href="{{ url_for('payments.collect') }}" class="bm-nav-link {{ 'active' if ep in ('payments.collect', 'payments.receipt') else '' }}">
+  <i class="bi bi-cash-coin"></i><span>{{ 'Quầy thu phí' if current_user.role == 'TREASURER' else 'Tra cứu công nợ' }}</span>
+</a>
+<a href="{{ url_for('fees.campaigns') }}" class="bm-nav-link {{ 'active' if ep == 'fees.campaigns' else '' }}">
+  <i class="bi bi-heart"></i><span>Đóng góp tự nguyện</span>
+</a>
+{% endif %}
+
+{% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
+<a href="{{ url_for('fees.utilities') }}" class="bm-nav-link {{ 'active' if ep == 'fees.utilities' else '' }}">
+  <i class="bi bi-lightning-charge"></i><span>Điện · Nước · Internet</span>
+</a>
+<a href="{{ url_for('fees.fee_types') }}" class="bm-nav-link {{ 'active' if ep == 'fees.fee_types' else '' }}">
+  <i class="bi bi-tags"></i><span>Khoản thu &amp; Đơn giá</span>
+</a>
+<a href="{{ url_for('fees.billing_periods') }}" class="bm-nav-link {{ 'active' if ep in ('fees.billing_periods', 'fees.fee_notices') else '' }}">
+  <i class="bi bi-calendar3"></i><span>Kỳ thu &amp; Thông báo</span>
+</a>
+<a href="{{ url_for('payments.adjustments') }}" class="bm-nav-link {{ 'active' if ep == 'payments.adjustments' else '' }}">
+  <i class="bi bi-journal-text"></i><span>Điều chỉnh &amp; Nhật ký</span>
+</a>
+{% endif %}
+
+{% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'STAFF') %}
+<div class="bm-nav-section">Thống kê</div>
+<a href="{{ url_for('reports.index') }}" class="bm-nav-link {{ 'active' if ep.startswith('reports.') else '' }}">
+  <i class="bi bi-bar-chart"></i><span>Báo cáo &amp; Thống kê</span>
+</a>
+{% endif %}
+
+{% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
+<div class="bm-nav-section">Hệ thống</div>
+{% if current_user.role == 'ADMIN' %}
+<a href="{{ url_for('auth.users_list') }}" class="bm-nav-link {{ 'active' if ep == 'auth.users_list' else '' }}">
+  <i class="bi bi-shield-lock"></i><span>Tài khoản &amp; Phân quyền</span>
+</a>
+{% endif %}
+<a href="{{ url_for('auth.backups') }}" class="bm-nav-link {{ 'active' if ep == 'auth.backups' else '' }}">
+  <i class="bi bi-database-check"></i><span>Sao lưu &amp; Khôi phục</span>
+</a>
+{% endif %}

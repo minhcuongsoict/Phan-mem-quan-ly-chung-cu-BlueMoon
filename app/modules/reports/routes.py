@@ -347,8 +347,33 @@ def index():
             cq = cq.filter(ResidenceChange.effective_date <= ref_end)
         changes_in_range = cq.count()
 
+    allowed_tabs = []
+    if can_view_finance:
+        allowed_tabs.extend(["overview", "parking", "utilities", "overdue"])
+    if can_view_campaigns:
+        allowed_tabs.append("campaigns")
+    if can_view_residents:
+        allowed_tabs.append("residents")
+
+    req_tab = request.args.get("tab", "").strip().lower()
+    if req_tab in allowed_tabs:
+        active_tab = req_tab
+    elif can_view_campaigns and any(request.args.get(k) for k in ("campaign_id", "camp_from", "camp_to")):
+        active_tab = "campaigns"
+    elif can_view_residents and any(request.args.get(k) for k in ("res_from", "res_to")):
+        active_tab = "residents"
+    elif can_view_finance and vehicle_type_filter and not service_type_filter:
+        active_tab = "parking"
+    elif can_view_finance and service_type_filter and not vehicle_type_filter:
+        active_tab = "utilities"
+    elif can_view_finance and request.args.get("min_periods") and not request.args.get("period"):
+        active_tab = "overdue"
+    else:
+        active_tab = allowed_tabs[0] if allowed_tabs else "campaigns"
+
     return render_template(
         "reports/index.html",
+        active_tab=active_tab,
         can_view_finance=can_view_finance,
         can_view_campaigns=can_view_campaigns,
         can_view_residents=can_view_residents,

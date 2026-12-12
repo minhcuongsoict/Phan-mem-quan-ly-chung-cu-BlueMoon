@@ -44,7 +44,17 @@ from app.models import (
     db,
 )
 from app.modules.residents import residents_bp
-from app.utils import build_excel_bytes, log_audit, normalize_plate, parse_date, parse_float, parse_int, strip_accents
+from app.utils import (
+    build_excel_bytes,
+    log_audit,
+    normalize_plate,
+    paginate_items,
+    parse_date,
+    parse_float,
+    parse_int,
+    sort_items,
+    strip_accents,
+)
 
 ACTIVE_RES_STATUSES = (RES_PERMANENT, RES_TEMP_RESIDENCE, RES_TEMP_ABSENCE)
 
@@ -171,6 +181,12 @@ def apartments():
     floor_filter = parse_int(request.args.get("floor"))
     unit_type = request.args.get("unit_type", "").strip()
     status = request.args.get("status", "").strip()
+    sort_key = request.args.get("sort", "floor_code").strip()
+    sort_dir = request.args.get("dir", "asc").strip()
+    page = parse_int(request.args.get("page"), 1) or 1
+    per_page = parse_int(request.args.get("per_page"), 12) or 12
+    if per_page not in (12, 24, 48):
+        per_page = 12
 
     query = Apartment.query
     if floor_filter:
@@ -189,13 +205,32 @@ def apartments():
             if q_clean in a.code.lower() or q_clean in (a.owner_name_unsigned or "") or q_clean in (a.phone or "")
         ]
 
+    sorted_apts, active_sort, active_dir = sort_items(
+        apts,
+        sort_key,
+        sort_dir,
+        {
+            "floor_code": lambda a: (a.floor, a.code),
+            "code": lambda a: a.code,
+            "area": lambda a: (a.area_m2, a.code),
+            "debt": lambda a: (a.total_debt, a.code),
+        },
+        default_sort="floor_code",
+        default_dir="asc",
+    )
+    pagination = paginate_items(sorted_apts, page=page, per_page=per_page)
+
     return render_template(
         "residents/apartments.html",
-        apartments=apts,
+        apartments=pagination["items"],
+        pagination=pagination,
         q=q,
         floor_filter=floor_filter,
         unit_type=unit_type,
         status=status,
+        sort_key=active_sort,
+        sort_dir=active_dir,
+        per_page=per_page,
         unit_types=UNIT_TYPE_LABELS,
         can_manage=can_manage,
         can_view_residents=can_view_residents,
@@ -796,16 +831,58 @@ def temp_residences():
 
         return redirect(url_for("residents.temp_residences"))
 
+    q = request.args.get("q", "").strip()
+    status_filter = request.args.get("status", "").strip().upper()
+    sort_key = request.args.get("sort", "end_date").strip()
+    sort_dir = request.args.get("dir", "asc").strip()
+    page = parse_int(request.args.get("page"), 1) or 1
+
     records = TempResidence.query.options(db.joinedload(TempResidence.resident)).order_by(
         TempResidence.end_date.asc()
     ).all()
+    if status_filter == "EXPIRING":
+        records = [r for r in records if r.is_expiring_soon]
+    elif status_filter == "ACTIVE":
+        records = [r for r in records if r.effective_status == STATUS_ACTIVE]
+    elif status_filter == "ENDED":
+        records = [r for r in records if r.effective_status != STATUS_ACTIVE]
+    if q:
+        q_clean = strip_accents(q)
+        records = [
+            r
+            for r in records
+            if q_clean in r.apartment.code.lower()
+            or q_clean in strip_accents(r.full_name)
+            or q_clean in (r.cccd or "")
+        ]
+
+    sorted_records, active_sort, active_dir = sort_items(
+        records,
+        sort_key,
+        sort_dir,
+        {
+            "end_date": lambda r: (r.end_date, r.id),
+            "apt": lambda r: (r.apartment.code, r.end_date),
+            "full_name": lambda r: (strip_accents(r.full_name), r.end_date),
+            "status": lambda r: (0 if r.is_expiring_soon else (1 if r.effective_status == STATUS_ACTIVE else 2), r.end_date),
+        },
+        default_sort="end_date",
+        default_dir="asc",
+    )
+    pagination = paginate_items(sorted_records, page=page, per_page=15)
+
     apts = Apartment.query.order_by(Apartment.code.asc()).all()
     all_residents = Resident.query.filter(Resident.effective_status.in_(REGISTERED_RES_STATUSES)).order_by(
         Resident.full_name.asc()
     ).all()
     return render_template(
         "residents/temp_residences.html",
-        records=records,
+        records=pagination["items"],
+        pagination=pagination,
+        q=q,
+        status_filter=status_filter,
+        sort_key=active_sort,
+        sort_dir=active_dir,
         apartments=apts,
         all_residents=all_residents,
         can_manage=can_manage,
@@ -1000,6 +1077,9 @@ def vehicles():
     vtype_filter = request.args.get("vehicle_type", "").strip().upper()
     status_filter = request.args.get("status", "").strip().upper()
     apt_filter = parse_int(request.args.get("apt_id"))
+    sort_key = request.args.get("sort", "status").strip()
+    sort_dir = request.args.get("dir", "asc").strip()
+    page = parse_int(request.args.get("page"), 1) or 1
 
     query = Vehicle.query.join(Apartment)
     if vtype_filter in VEHICLE_TYPE_LABELS:
@@ -1020,6 +1100,22 @@ def vehicles():
             or q_clean in strip_accents(v.brand_color or "")
         ]
 
+    sorted_vehicles, active_sort, active_dir = sort_items(
+        all_vehicles,
+        sort_key,
+        sort_dir,
+        {
+            "status": lambda v: (0 if v.status == STATUS_ACTIVE else 1, v.apartment.code, v.license_plate),
+            "apt": lambda v: (v.apartment.floor, v.apartment.code, v.license_plate),
+            "type": lambda v: (v.vehicle_type, v.apartment.code, v.license_plate),
+            "plate": lambda v: v.license_plate,
+            "registered": lambda v: (v.registered_date, v.id),
+        },
+        default_sort="status",
+        default_dir="asc",
+    )
+    pagination = paginate_items(sorted_vehicles, page=page, per_page=15)
+
     active_all = Vehicle.query.filter_by(status=STATUS_ACTIVE).all()
     active_motorbikes = sum(1 for v in active_all if v.vehicle_type == VEHICLE_MOTORBIKE)
     active_cars = sum(1 for v in active_all if v.vehicle_type == VEHICLE_CAR)
@@ -1031,13 +1127,16 @@ def vehicles():
     apartments_list = Apartment.query.order_by(Apartment.floor.asc(), Apartment.code.asc()).all()
     return render_template(
         "residents/vehicles.html",
-        vehicles=all_vehicles,
+        vehicles=pagination["items"],
+        pagination=pagination,
         apartments=apartments_list,
         vehicle_types=VEHICLE_TYPE_LABELS,
         q=q,
         vtype_filter=vtype_filter,
         status_filter=status_filter,
         apt_filter=apt_filter,
+        sort_key=active_sort,
+        sort_dir=active_dir,
         active_motorbikes=active_motorbikes,
         active_cars=active_cars,
         est_monthly=est_monthly,

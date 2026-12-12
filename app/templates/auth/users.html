@@ -1,27 +1,68 @@
 {% extends "base.html" %}
-{% block title %}Quản lý Tài khoản & RBAC — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state, pagination_bar, sort_th %}
+{% block title %}Tài khoản &amp; Phân quyền — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+<div class="bm-page-header">
   <div>
-    <h1 class="bm-page-title">Quản lý Tài khoản & Phân quyền (SCR-03)</h1>
-    <div class="bm-page-subtitle">{{ users|length }} tài khoản nội bộ · Phân tách bất kiêm nhiệm 4 vai trò</div>
+    <h1 class="bm-page-title">Tài khoản &amp; Phân quyền</h1>
+    <div class="bm-page-subtitle">{{ pagination.total }} tài khoản nội bộ · Phân tách quyền theo 4 vai trò</div>
   </div>
   <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#createUserModal">
     <i class="bi bi-plus-lg"></i> Cấp tài khoản mới
   </button>
 </div>
 
+{% if one_time_secret %}
+<div class="bm-card border-primary mb-4" id="oneTimeTempPwCard" role="region" aria-label="Mật khẩu tạm dùng một lần">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+    <div>
+      <div class="fw-bold text-primary"><i class="bi bi-shield-lock me-1"></i>Mật khẩu tạm cấp cho tài khoản <code>{{ one_time_secret.username }}</code></div>
+      <div class="small text-muted">
+        Chỉ hiển thị <strong>một lần duy nhất</strong> và tự biến mất khi tải lại trang. Có hiệu lực trong <strong>{{ one_time_secret.ttl_hours }} giờ</strong> và bắt buộc đổi ở lần đăng nhập đầu tiên.
+      </div>
+    </div>
+    <button type="button" class="btn-close" aria-label="Ẩn thông báo" onclick="document.getElementById('oneTimeTempPwCard').remove()"></button>
+  </div>
+  <div class="input-group" style="max-width: 440px;">
+    <input id="oneTimeTempPwInput" type="password" class="form-control font-monospace bg-light" value="{{ one_time_secret.temp_password }}" readonly aria-label="Mật khẩu tạm">
+    <button type="button" class="btn btn-light border" data-bm-toggle-pw="oneTimeTempPwInput">
+      <i class="bi bi-eye"></i> <span data-bm-pw-label>Hiện</span>
+    </button>
+    <button type="button" class="btn btn-bm-primary" data-bm-copy="oneTimeTempPwInput">
+      <i class="bi bi-clipboard"></i> Sao chép
+    </button>
+  </div>
+</div>
+{% endif %}
+
+<form method="get" class="bm-filter-bar">
+  <div class="bm-filter-search">
+    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Tìm tên đăng nhập, họ tên, SĐT...">
+  </div>
+  <select name="role" class="form-select bm-filter-select" onchange="this.form.submit()">
+    <option value="">Tất cả vai trò</option>
+    {% for code, label in role_labels.items() %}
+      <option value="{{ code }}" {{ 'selected' if role_filter == code else '' }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn-bm-secondary"><i class="bi bi-funnel"></i> Lọc</button>
+  {% if q or role_filter %}
+    <a href="{{ url_for('auth.users_list') }}" class="btn btn-bm-secondary">Xóa lọc</a>
+  {% endif %}
+</form>
+
+{% set extra = {'q': q, 'role': role_filter, 'sort': sort_key, 'dir': sort_dir} %}
 <div class="bm-table-wrap">
   <div class="table-responsive">
     <table class="table bm-table">
       <thead>
         <tr>
-          <th>Tên đăng nhập</th>
-          <th>Họ và tên</th>
-          <th>Vai trò RBAC</th>
-          <th>SĐT / Email</th>
-          <th>Trạng thái</th>
+          {{ sort_th('Tên đăng nhập', 'username', sort_key, sort_dir, 'auth.users_list', extra) }}
+          {{ sort_th('Họ và tên', 'full_name', sort_key, sort_dir, 'auth.users_list', extra) }}
+          {{ sort_th('Vai trò', 'role', sort_key, sort_dir, 'auth.users_list', extra) }}
+          <th>Liên hệ</th>
+          {{ sort_th('Trạng thái', 'status', sort_key, sort_dir, 'auth.users_list', extra) }}
           <th class="text-end">Thao tác</th>
         </tr>
       </thead>
@@ -35,62 +76,128 @@
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="action" value="change_role">
               <input type="hidden" name="user_id" value="{{ u.id }}">
-              <select name="new_role" class="form-select form-select-sm" style="width: 220px;" onchange="this.form.submit()">
+              <select name="new_role" class="form-select form-select-sm" style="min-width: 195px;" data-bm-auto-submit="1" aria-label="Vai trò của {{ u.username }}">
                 {% for code, label in role_labels.items() %}
                   <option value="{{ code }}" {{ 'selected' if u.role == code else '' }}>{{ label }}</option>
                 {% endfor %}
               </select>
             </form>
           </td>
-          <td class="text-muted">{{ u.phone or '—' }} · {{ u.email or '—' }}</td>
+          <td class="text-muted small">{{ u.phone or '—' }} · {{ u.email or '—' }}</td>
           <td>
-            {% if u.is_locked %}
-              <span class="bm-badge bm-badge-red">Khóa tạm 15p</span>
-            {% elif u.is_active %}
-              <span class="bm-badge bm-badge-green">Đang hoạt động</span>
-            {% else %}
-              <span class="bm-badge bm-badge-gray">Đã khóa</span>
-            {% endif %}
+            <div class="d-flex flex-wrap gap-1">
+              {% if u.is_locked %}
+                <span class="bm-badge bm-badge-red">Khóa tạm 15p</span>
+              {% elif u.is_active %}
+                <span class="bm-badge bm-badge-green">Đang hoạt động</span>
+              {% else %}
+                <span class="bm-badge bm-badge-gray">Đã khóa</span>
+              {% endif %}
+              {% if u.id in expired_user_ids %}
+                <span class="bm-badge bm-badge-red">MK tạm hết hạn</span>
+              {% elif u.must_change_password %}
+                <span class="bm-badge bm-badge-amber">Chờ đổi MK</span>
+              {% endif %}
+            </div>
           </td>
-          <td class="text-end">
-            <div class="d-inline-flex gap-1">
+          <td class="text-end text-nowrap">
+            <div class="d-inline-flex flex-wrap justify-content-end gap-1">
               {% if u.is_locked %}
               <form method="post" class="d-inline">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="unlock">
                 <input type="hidden" name="user_id" value="{{ u.id }}">
-                <button class="bm-pill-btn bm-pill-mint py-1 px-2">Mở khóa sớm</button>
+                <button type="submit" class="bm-pill-btn bm-pill-mint py-1 px-2">Mở khóa sớm</button>
               </form>
               {% endif %}
-              <form method="post" class="d-inline">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="action" value="reset_password">
-                <input type="hidden" name="user_id" value="{{ u.id }}">
-                <button class="bm-pill-btn bm-pill-purple py-1 px-2" onclick="return confirm('Đặt lại mật khẩu tạm BlueMoon@2026?')">Đặt lại MK</button>
-              </form>
+              {% if u.id != current_user.id %}
+              <button type="button" class="bm-pill-btn bm-pill-purple py-1 px-2" data-bs-toggle="modal" data-bs-target="#resetPwModal{{ u.id }}">
+                Đặt lại MK
+              </button>
+              {% endif %}
               <form method="post" class="d-inline">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="toggle_active">
                 <input type="hidden" name="user_id" value="{{ u.id }}">
-                <button class="bm-pill-btn bm-pill-amber py-1 px-2">{{ 'Khóa TK' if u.is_active else 'Mở lại' }}</button>
+                <button type="submit"
+                        class="bm-pill-btn bm-pill-amber py-1 px-2"
+                        data-bm-confirm="{{ 'Khóa tài khoản ' ~ u.username ~ '? Người dùng sẽ không thể đăng nhập cho tới khi được mở lại.' if u.is_active else 'Mở lại quyền đăng nhập cho tài khoản ' ~ u.username ~ '?' }}"
+                        data-bm-confirm-title="{{ 'Khóa tài khoản' if u.is_active else 'Mở lại tài khoản' }}"
+                        data-bm-confirm-variant="{{ 'warning' if u.is_active else 'primary' }}">
+                  {{ 'Khóa TK' if u.is_active else 'Mở lại' }}
+                </button>
               </form>
             </div>
+
+            {% if u.id != current_user.id %}
+            <div class="modal fade text-start" id="resetPwModal{{ u.id }}" tabindex="-1" aria-hidden="true">
+              <div class="modal-dialog modal-dialog-centered">
+                <form method="post" class="modal-content">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="reset_password">
+                  <input type="hidden" name="user_id" value="{{ u.id }}">
+                  <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Đặt lại mật khẩu: {{ u.username }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                  </div>
+                  <div class="modal-body">
+                    <p class="small text-muted mb-3">
+                      Mật khẩu cũ của <strong>{{ u.full_name }}</strong> sẽ bị vô hiệu ngay. Mật khẩu tạm mới có hiệu lực trong {{ temp_pw_ttl_hours }} giờ và bắt buộc đổi ở lần đăng nhập kế tiếp.
+                    </p>
+                    <div class="mb-3">
+                      <label class="form-label fw-medium">Cách cấp mật khẩu tạm</label>
+                      <select name="reset_mode" class="form-select" data-bm-pw-mode-select="resetManualFields{{ u.id }}">
+                        <option value="auto" selected>Tự sinh mật khẩu ngẫu nhiên an toàn (Khuyên dùng)</option>
+                        <option value="manual">Tự nhập mật khẩu tạm thủ công</option>
+                      </select>
+                    </div>
+                    <div id="resetManualFields{{ u.id }}" class="d-none">
+                      <div class="mb-3">
+                        <label class="form-label fw-medium">Mật khẩu tạm (≥ 8 ký tự, gồm chữ và số)</label>
+                        <div class="input-group">
+                          <input id="resetPwInput{{ u.id }}" type="password" name="temp_password" class="form-control" minlength="8" autocomplete="new-password">
+                          <button type="button" class="btn btn-light border" data-bm-toggle-pw="resetPwInput{{ u.id }}">
+                            <i class="bi bi-eye"></i>
+                          </button>
+                        </div>
+                      </div>
+                      <div class="mb-0">
+                        <label class="form-label fw-medium">Xác nhận mật khẩu tạm</label>
+                        <input type="password" name="confirm_temp_password" class="form-control" minlength="8" autocomplete="new-password">
+                      </div>
+                    </div>
+                  </div>
+                  <div class="modal-footer">
+                    <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-bm-primary">Xác nhận đặt lại</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" class="p-0">
+            {{ empty_state('bi-people', 'Không tìm thấy tài khoản phù hợp', 'Thử đổi từ khóa tìm kiếm hoặc bỏ bộ lọc vai trò.', 'Xóa bộ lọc' if (q or role_filter) else '', url_for('auth.users_list') if (q or role_filter) else '') }}
           </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {{ pagination_bar(pagination, 'auth.users_list', 'page', extra) }}
 </div>
 
-<div class="modal fade" id="createUserModal" tabindex="-1">
-  <div class="modal-dialog">
+<div class="modal fade" id="createUserModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form method="post" class="modal-content">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Cấp tài khoản mới</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
       </div>
       <div class="modal-body">
         <div class="mb-3">
@@ -102,7 +209,7 @@
           <input type="text" name="full_name" class="form-control" required>
         </div>
         <div class="mb-3">
-          <label class="form-label fw-medium">Vai trò RBAC</label>
+          <label class="form-label fw-medium">Vai trò</label>
           <select name="role" class="form-select">
             {% for code, label in role_labels.items() %}
               <option value="{{ code }}">{{ label }}</option>
@@ -110,22 +217,41 @@
           </select>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
-            <label class="form-label fw-medium">SĐT (10 số)</label>
+          <div class="col-12 col-sm-6">
+            <label class="form-label fw-medium">Số điện thoại (10 số)</label>
             <input type="text" name="phone" maxlength="10" class="form-control" placeholder="0912345678">
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Email</label>
             <input type="email" name="email" class="form-control">
           </div>
         </div>
-        <div class="mb-0">
-          <label class="form-label fw-medium">Mật khẩu tạm (≥ 8 ký tự, chữ & số)</label>
-          <input type="text" name="temp_password" class="form-control" value="BlueMoon@2026" minlength="8" required>
+        <div class="mb-3">
+          <label class="form-label fw-medium">Mật khẩu tạm ban đầu</label>
+          <select name="password_mode" class="form-select" data-bm-pw-mode-select="createManualPwFields">
+            <option value="auto" selected>Tự sinh mật khẩu ngẫu nhiên an toàn (Khuyên dùng)</option>
+            <option value="manual">Tự nhập mật khẩu tạm thủ công</option>
+          </select>
+          <div class="form-text">Người dùng bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên (hiệu lực {{ temp_pw_ttl_hours }} giờ).</div>
+        </div>
+        <div id="createManualPwFields" class="d-none">
+          <div class="mb-3">
+            <label class="form-label fw-medium">Mật khẩu tạm (≥ 8 ký tự, gồm chữ và số)</label>
+            <div class="input-group">
+              <input id="createTempPwInput" type="password" name="temp_password" class="form-control" minlength="8" autocomplete="new-password">
+              <button type="button" class="btn btn-light border" data-bm-toggle-pw="createTempPwInput">
+                <i class="bi bi-eye"></i>
+              </button>
+            </div>
+          </div>
+          <div class="mb-0">
+            <label class="form-label fw-medium">Xác nhận mật khẩu tạm</label>
+            <input type="password" name="confirm_temp_password" class="form-control" minlength="8" autocomplete="new-password">
+          </div>
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
         <button type="submit" class="btn btn-bm-primary">Tạo tài khoản</button>
       </div>
     </form>

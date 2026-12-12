@@ -70,7 +70,7 @@ python run.py
 ```
 - **Trang đăng nhập / Giao diện chính:** `http://127.0.0.1:5000`
 - **Health check:** `http://127.0.0.1:5000/health` (trả về `{"foreign_keys": 1, "status": "ok"}`)
-- **Tài khoản mẫu `[DEMO]`** *(mật khẩu chung: `BlueMoon@2026`)*: `admin` (Trưởng BQT), `ketoan` (Kế toán), `thuquy` (Thủ quỹ), `canbo` (Quản lý Cư dân).
+- **Tài khoản vận hành:** Khởi tạo cục bộ qua `database/seed.py` (truyền `--password` hoặc biến môi trường `SEED_DEFAULT_PASSWORD`) hoặc do Trưởng BQT cấp trong mục **Tài khoản & Phân quyền**. Không lưu thông tin đăng nhập nhạy cảm trong tài liệu hay mã nguồn.
 
 ### Bước 6: Chạy toàn bộ bộ kiểm thử tự động (`pytest -v`)
 ```powershell
@@ -107,7 +107,7 @@ python run.py
 
 ## 4. Ma trận Phân quyền 4 Vai trò (Bất kiêm nhiệm v1 + v2)
 
-| Chức năng / Màn hình | Trưởng BQT (`admin`) | Kế toán (`ketoan`) | Thủ quỹ (`thuquy`) | Quản lý Cư dân (`canbo`) |
+| Chức năng / Màn hình | Trưởng BQT (`ADMIN`) | Kế toán (`ACCOUNTANT`) | Thủ quỹ (`TREASURER`) | Quản lý Cư dân (`STAFF`) |
 | :--- | :---: | :---: | :---: | :---: |
 | Đăng nhập, Hồ sơ cá nhân, Đổi mật khẩu | ✔ | ✔ | ✔ | ✔ |
 | Quản lý tài khoản & RBAC (`/auth/users`) | **✔** | ✘ | ✘ | ✘ |
