@@ -15,26 +15,29 @@
   <div id="bmTopLoader" class="bm-top-loader no-print" aria-hidden="true"></div>
 
   <!-- Topbar -->
+  {% set force_pw_change = current_user and current_user.must_change_password %}
   <header class="bm-topbar no-print">
     <div class="d-flex align-items-center gap-2">
-      {% if current_user %}
+      {% if current_user and not force_pw_change %}
       <button class="btn btn-light btn-sm d-lg-none border" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar" aria-label="Mở menu điều hướng">
         <i class="bi bi-list fs-5"></i>
       </button>
       {% endif %}
-      <a href="{{ url_for('dashboard') }}" class="bm-brand">
+      <a href="{{ url_for('auth.profile') if force_pw_change else url_for('dashboard') }}" class="bm-brand">
         <span class="bm-logo-box">B</span>
         <span>BlueMoon</span>
       </a>
     </div>
 
     {% if current_user %}
+      {% if not force_pw_change %}
       {% set search_action = url_for('payments.collect') if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') else url_for('residents.apartments') %}
       <form action="{{ search_action }}" method="get" class="bm-global-search d-none d-md-block">
         <i class="bi bi-search"></i>
         <input id="globalSearchInput" type="text" name="q" value="{{ request.args.get('q', '') }}" placeholder="Tìm mã căn, chủ hộ không dấu..." aria-label="Tìm nhanh căn hộ hoặc chủ hộ">
         <span class="bm-kbd-hint">Ctrl K</span>
       </form>
+      {% endif %}
 
       <div class="bm-top-right">
         <button id="btnLargeFont" type="button" onclick="toggleLargeFont()" class="btn btn-light btn-sm border" title="Bật hoặc tắt chế độ chữ lớn" aria-pressed="false">
@@ -54,7 +57,7 @@
               <div class="fw-semibold">{{ current_user.full_name }}</div>
               <div class="small text-muted">{{ current_user.role_label }}</div>
             </li>
-            <li><a class="dropdown-item py-2" href="{{ url_for('auth.profile') }}"><i class="bi bi-person me-2"></i>Hồ sơ cá nhân</a></li>
+            <li><a class="dropdown-item py-2" href="{{ url_for('auth.profile') }}"><i class="bi bi-key me-2"></i>{{ 'Đổi mật khẩu bắt buộc' if force_pw_change else 'Hồ sơ cá nhân' }}</a></li>
             <li>
               <form action="{{ url_for('auth.logout') }}" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -68,7 +71,7 @@
   </header>
 
   <div class="bm-shell">
-    {% if current_user %}
+    {% if current_user and not force_pw_change %}
     <!-- Sidebar Desktop -->
     <aside class="bm-sidebar no-print" aria-label="Menu chính">
       {% include "_sidebar_nav.html" %}

@@ -227,12 +227,13 @@
           </div>
         </div>
         <div class="mb-3">
-          <label class="form-label fw-medium">Mật khẩu tạm ban đầu</label>
+          <label class="form-label fw-medium">Mật khẩu ban đầu</label>
           <select name="password_mode" class="form-select" data-bm-pw-mode-select="createManualPwFields">
-            <option value="auto" selected>Tự sinh mật khẩu ngẫu nhiên an toàn (Khuyên dùng)</option>
-            <option value="manual">Tự nhập mật khẩu tạm thủ công</option>
+            <option value="default" selected>Mật khẩu ban đầu mặc định của hệ thống (bắt buộc đổi lần đầu)</option>
+            <option value="auto">Tự sinh mật khẩu tạm ngẫu nhiên 1 lần</option>
+            <option value="manual">Tự nhập mật khẩu ban đầu thủ công</option>
           </select>
-          <div class="form-text">Người dùng bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên (hiệu lực {{ temp_pw_ttl_hours }} giờ).</div>
+          <div class="form-text">Tài khoản mới bắt buộc đổi mật khẩu ngay ở lần đăng nhập đầu tiên.</div>
         </div>
         <div id="createManualPwFields" class="d-none">
           <div class="mb-3">

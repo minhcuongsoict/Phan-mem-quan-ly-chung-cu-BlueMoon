@@ -487,3 +487,176 @@ def test_pagination_sorting_reports_tabs_and_empty_states(tmp_path):
         # Thủ quỹ vẫn bị chặn 403
         _sign_in_user(c, users[2].id)
         assert c.get("/reports/").status_code == 403
+
+
+def test_portable_paths_and_readme_links():
+    from app.config import BASE_DIR, Config, _resolve_project_path, _resolve_sqlite_uri
+
+    repo_root = Path(BASE_DIR)
+    assert (repo_root / "run.py").is_file()
+    assert Path(Config.INSTANCE_DIR) == repo_root / "instance"
+    assert Path(Config.DEFAULT_DB_PATH) == repo_root / "instance" / "bluemoon.db"
+
+    # Đường dẫn tương đối trong DATABASE_URL được giải theo BASE_DIR, không phụ thuộc CWD
+    rel_uri = _resolve_sqlite_uri("sqlite:///instance/custom_test.db", Config.DEFAULT_DB_PATH)
+    assert rel_uri == f"sqlite:///{(repo_root / 'instance' / 'custom_test.db').resolve().as_posix()}"
+    assert _resolve_sqlite_uri("sqlite:///:memory:", Config.DEFAULT_DB_PATH) == "sqlite:///:memory:"
+    assert Path(_resolve_project_path("instance/sub", "instance")) == repo_root / "instance" / "sub"
+
+    # Không chứa đường dẫn máy cá nhân hoặc mật khẩu văn bản thuần trong README
+    readme_text = (repo_root / "README.md").read_text(encoding="utf-8")
+    for forbidden in ("C:\\Users\\", "CNPM-Hải-v2", "CNPM-Lợi", "CNPM-web", "BlueMoon2026", "BlueMoon@2026"):
+        assert forbidden not in readme_text, f"Unexpected token {forbidden!r} in README.md"
+
+    # Mọi liên kết tương đối trong README.md phải trỏ tới tệp/thư mục tồn tại trong repo
+    rel_links = re.findall(r"\[[^\]]+\]\(([^)]+)\)", readme_text)
+    assert len(rel_links) >= 5
+    for target in rel_links:
+        if target.startswith(("http://", "https://", "#")):
+            continue
+        clean_target = target.split("#", 1)[0]
+        assert (repo_root / clean_target).exists(), f"Broken relative link in README.md: {target}"
+
+
+def test_initial_default_password_first_login_force_change_and_persistence(tmp_path):
+    from database.seed import seed
+
+    db_file = tmp_path / "initial_pw.db"
+    secret_dir = tmp_path / "initial_secrets"
+    cfg = {
+        "TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file.as_posix()}",
+        "WTF_CSRF_ENABLED": False,
+        "SECRET_KEY": "initial-pw-test-secret",
+        "TEMP_SECRET_DIR": str(secret_dir),
+    }
+
+    # 1. Khởi tạo dữ liệu mới bằng seed() -> gắn mật khẩu ban đầu BlueMoon2026 + must_change_password=True
+    seed(reset=False, app_config=cfg)
+
+    app1 = create_app(cfg)
+    with app1.app_context():
+        admin = User.query.filter_by(username="admin").one()
+        ketoan = User.query.filter_by(username="ketoan").one()
+        assert admin.must_change_password is True
+        assert ketoan.must_change_password is True
+        # Lưu bằng bcrypt với salt rounds >= 10 (hiện dùng 12), không lưu plaintext
+        assert admin.password_hash.startswith("$2b$12$")
+        assert "BlueMoon2026" not in admin.password_hash
+        for log in AuditLog.query.all():
+            assert "BlueMoon2026" not in (log.old_value or "")
+            assert "BlueMoon2026" not in (log.new_value or "")
+            assert "BlueMoon2026" not in (log.reason or "")
+
+        client = app1.test_client()
+
+        # Mật khẩu sai không cho đăng nhập
+        bad_login = client.post("/auth/login", data={"username": "admin", "password": "WrongPassword9!"})
+        assert bad_login.status_code == 200
+        assert "không đúng" in bad_login.get_data(as_text=True)
+        with client.session_transaction() as sess:
+            assert "user_id" not in sess
+
+        # Lần đầu đăng nhập bằng mật khẩu ban đầu -> bắt buộc chuyển tới màn hình đổi mật khẩu
+        ok_first = client.post("/auth/login", data={"username": "admin", "password": "BlueMoon2026"})
+        assert ok_first.status_code == 302
+        assert "/auth/profile" in ok_first.location
+        with client.session_transaction() as sess:
+            assert "BlueMoon2026" not in str(sess)
+
+        # Trong trạng thái bắt buộc đổi MK: không vào được các chức năng khác
+        for blocked_path in ("/", "/residents/apartments", "/fees/periods", "/reports/", "/auth/users"):
+            r = client.get(blocked_path)
+            assert r.status_code == 302, f"{blocked_path} should redirect when must_change_password=True"
+            assert "/auth/profile" in r.location
+
+        # Không được sửa thông tin cá nhân khi chưa đổi mật khẩu, giao diện ẩn sidebar & chỉ cho đổi MK / đăng xuất
+        prof_html = client.get("/auth/profile").get_data(as_text=True)
+        assert "Đổi mật khẩu bắt buộc" in prof_html
+        assert 'class="bm-sidebar' not in prof_html
+        assert "/auth/logout" in prof_html
+        assert "BlueMoon2026" not in prof_html
+
+        orig_name = admin.full_name
+        client.post("/auth/profile", data={"action": "update_info", "full_name": "Tên Đã Sửa Sớm"})
+        db.session.refresh(admin)
+        assert admin.full_name == orig_name
+
+        # Kiểm tra chính sách mật khẩu & xác nhận mật khẩu mới bằng tiếng Việt
+        for bad_pw_payload, expected_err in [
+            ({"old_password": "Wrong123", "new_password": "NewValidPass9!", "confirm_password": "NewValidPass9!"}, "Mật khẩu hiện tại không đúng"),
+            ({"old_password": "BlueMoon2026", "new_password": "abc12", "confirm_password": "abc12"}, "từ 8 ký tự trở lên"),
+            ({"old_password": "BlueMoon2026", "new_password": "NewValidPass9!", "confirm_password": "KhacPass9!"}, "không khớp"),
+            ({"old_password": "BlueMoon2026", "new_password": "BlueMoon2026", "confirm_password": "BlueMoon2026"}, "không được trùng"),
+        ]:
+            resp = client.post("/auth/profile", data={"action": "change_password", **bad_pw_payload}, follow_redirects=True)
+            body = resp.get_data(as_text=True)
+            assert expected_err in body
+            assert "BlueMoon2026" not in body
+        db.session.refresh(admin)
+        assert admin.must_change_password is True
+
+        # Có thể đăng xuất trong trạng thái bắt buộc đổi mật khẩu
+        out_res = client.post("/auth/logout")
+        assert out_res.status_code == 302
+        assert "/auth/login" in out_res.location
+
+        # Đăng nhập lại bằng mật khẩu ban đầu và đổi mật khẩu thành công
+        client.post("/auth/login", data={"username": "admin", "password": "BlueMoon2026"})
+        change_res = client.post("/auth/profile", data={
+            "action": "change_password",
+            "old_password": "BlueMoon2026",
+            "new_password": "AdminNewPass2026!",
+            "confirm_password": "AdminNewPass2026!",
+        })
+        assert change_res.status_code == 302
+        assert change_res.location.endswith("/")
+        db.session.refresh(admin)
+        assert admin.must_change_password is False
+        assert admin.password_hash.startswith("$2b$12$")
+        assert admin.check_password("AdminNewPass2026!")
+
+        # Cấp tài khoản mới theo luồng mật khẩu ban đầu mặc định -> chỉ tài khoản mới dùng BlueMoon2026, admin không bị đổi
+        create_res = client.post("/auth/users", data={
+            "action": "create",
+            "username": "staff_init",
+            "full_name": "Cán bộ Mới",
+            "role": ROLE_STAFF,
+            "password_mode": "default",
+        }, follow_redirects=True)
+        create_html = create_res.get_data(as_text=True)
+        assert create_res.status_code == 200
+        assert "BlueMoon2026" not in create_html
+        staff_init = User.query.filter_by(username="staff_init").one()
+        assert staff_init.must_change_password is True
+        assert staff_init.check_password("BlueMoon2026")
+        db.session.refresh(admin)
+        assert admin.check_password("AdminNewPass2026!")
+
+    # 2. Chạy lại seed() không Reset & khởi động lại app (create_app mới) -> KHÔNG tự đặt lại mật khẩu và cờ bền vững
+    seed(reset=False, app_config=cfg)
+    app2 = create_app(cfg)
+    with app2.app_context():
+        admin_after = User.query.filter_by(username="admin").one()
+        assert admin_after.must_change_password is False
+
+        c2 = app2.test_client()
+        # Mật khẩu cũ không còn đăng nhập được sau khi đã đổi
+        old_fail = c2.post("/auth/login", data={"username": "admin", "password": "BlueMoon2026"})
+        assert old_fail.status_code == 200
+        with c2.session_transaction() as sess:
+            assert "user_id" not in sess
+
+        # Mật khẩu mới đăng nhập bình thường và vào thẳng Dashboard
+        new_ok = c2.post("/auth/login", data={"username": "admin", "password": "AdminNewPass2026!"})
+        assert new_ok.status_code == 302
+        assert new_ok.location.endswith("/")
+        assert c2.get("/").status_code == 200
+
+        # Kiểm tra AuditLog tuyệt đối không ghi mật khẩu văn bản thuần
+        for log in AuditLog.query.all():
+            for raw_pw in ("BlueMoon2026", "AdminNewPass2026!"):
+                assert raw_pw not in (log.old_value or "")
+                assert raw_pw not in (log.new_value or "")
+                assert raw_pw not in (log.reason or "")
+

@@ -192,25 +192,28 @@ def _pop_one_time_secret(token: str | None, admin_id: int) -> dict | None:
         return None
 
 
-def _temp_password_issued_at(user: User) -> datetime:
-    """Lấy mốc thời gian cấp/đặt lại mật khẩu tạm gần nhất từ AuditLog bền vững (fallback created_at)."""
+def _temp_password_reset_at(user: User) -> datetime | None:
+    """Lấy mốc thời gian đặt lại mật khẩu tạm gần nhất từ AuditLog bền vững."""
     last_log = (
         AuditLog.query.filter(
             AuditLog.target_table == "users",
             AuditLog.target_id == user.id,
-            AuditLog.action.in_(["CREATE_USER", "RESET_PASSWORD"]),
+            AuditLog.action == "RESET_PASSWORD",
         )
         .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
         .first()
     )
-    return last_log.created_at if last_log else user.created_at
+    return last_log.created_at if last_log else None
 
 
 def _is_temp_password_expired(user: User) -> bool:
     if not user.must_change_password:
         return False
+    reset_at = _temp_password_reset_at(user)
+    if reset_at is None:
+        return False
     ttl_hours = max(1, int(current_app.config.get("TEMP_PASSWORD_TTL_HOURS", 24)))
-    return utc_now() > _temp_password_issued_at(user) + timedelta(hours=ttl_hours)
+    return utc_now() > reset_at + timedelta(hours=ttl_hours)
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
@@ -299,6 +302,10 @@ def profile():
     user = get_current_user()
     if request.method == "POST":
         action = request.form.get("action")
+        if user.must_change_password and action != "change_password":
+            flash("Bạn cần đổi mật khẩu ban đầu trước khi sử dụng các chức năng khác.", "warning")
+            return redirect(url_for("auth.profile"))
+
         if action == "update_info":
             full_name = request.form.get("full_name", "").strip()
             phone = request.form.get("phone", "").strip()
@@ -330,7 +337,9 @@ def profile():
             old_pw = request.form.get("old_password", "")
             new_pw = request.form.get("new_password", "")
             confirm_pw = request.form.get("confirm_password", "")
-            if not user.check_password(old_pw):
+            if not old_pw or not new_pw or not confirm_pw:
+                flash("Vui lòng nhập đầy đủ mật khẩu hiện tại, mật khẩu mới và xác nhận mật khẩu mới.", "danger")
+            elif not user.check_password(old_pw):
                 flash("Mật khẩu hiện tại không đúng.", "danger")
             elif not _is_valid_password(new_pw):
                 flash("Mật khẩu mới phải từ 8 ký tự trở lên và bao gồm cả chữ cái lẫn chữ số.", "danger")
@@ -339,11 +348,20 @@ def profile():
             elif user.check_password(new_pw):
                 flash("Mật khẩu mới không được trùng với mật khẩu hiện tại.", "danger")
             else:
+                was_forced = bool(user.must_change_password)
                 user.set_password(new_pw)
                 user.must_change_password = False
-                log_audit(user.id, "CHANGE_PASSWORD", "users", user.id, reason="Người dùng tự đổi mật khẩu")
+                log_audit(
+                    user.id,
+                    "CHANGE_PASSWORD",
+                    "users",
+                    user.id,
+                    reason="Đổi mật khẩu ban đầu ở lần đăng nhập đầu" if was_forced else "Người dùng tự đổi mật khẩu",
+                )
                 db.session.commit()
                 flash("Đổi mật khẩu thành công.", "success")
+                if was_forced:
+                    return redirect(url_for("dashboard"))
         return redirect(url_for("auth.profile"))
 
     return render_template("auth/profile.html", user=user)
@@ -363,15 +381,17 @@ def users_list():
             role = request.form.get("role", "")
             phone = request.form.get("phone", "").strip()
             email = request.form.get("email", "").strip()
-            password_mode = request.form.get("password_mode", "auto").strip().lower()
+            password_mode = request.form.get("password_mode", "default").strip().lower()
             manual_pw = request.form.get("temp_password", "")
             confirm_pw = request.form.get("confirm_temp_password", "")
 
             if password_mode == "manual":
                 temp_pw = manual_pw
-            else:
-                password_mode = "auto"
+            elif password_mode == "auto":
                 temp_pw = _generate_temp_password()
+            else:
+                password_mode = "default"
+                temp_pw = current_app.config.get("DEFAULT_INITIAL_PASSWORD", "BlueMoon2026")
 
             if not USERNAME_RE.match(username):
                 flash("Tên đăng nhập phải từ 4–30 ký tự (chữ thường a-z, số 0-9 hoặc dấu gạch dưới _).", "danger")
@@ -569,7 +589,7 @@ def _get_backup_dir() -> str:
 def _get_db_file_path() -> str:
     uri = current_app.config["SQLALCHEMY_DATABASE_URI"]
     if uri.startswith("sqlite:///"):
-        return uri.replace("sqlite:///", "", 1)
+        return os.path.normpath(uri.replace("sqlite:///", "", 1))
     return current_app.config["DEFAULT_DB_PATH"]
 
 

@@ -1,22 +1,82 @@
 {% extends "base.html" %}
-{% block title %}Hồ sơ cá nhân — BlueMoon{% endblock %}
+{% block title %}{{ 'Đổi mật khẩu lần đầu' if user.must_change_password else 'Hồ sơ cá nhân' }} — BlueMoon{% endblock %}
 
 {% block content %}
+{% if user.must_change_password %}
+<div class="d-flex justify-content-center align-items-start py-3">
+  <div class="bm-card border-warning" style="width: 100%; max-width: 520px;">
+    <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="bm-page-title">Đổi mật khẩu bắt buộc</h1>
+        <div class="bm-page-subtitle">
+          Tài khoản <strong>{{ user.username }}</strong> ({{ user.role_label }})
+        </div>
+      </div>
+      <span class="bm-badge bm-badge-amber">Lần đăng nhập đầu</span>
+    </div>
+
+    <div class="alert alert-warning border small mb-3 d-flex align-items-start gap-2" role="alert">
+      <i class="bi bi-shield-exclamation fs-5 lh-1 mt-1"></i>
+      <div>
+        Bạn đang dùng mật khẩu ban đầu. Vui lòng đổi sang mật khẩu cá nhân trước khi truy cập các chức năng khác của hệ thống.
+      </div>
+    </div>
+
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="change_password">
+      <div class="mb-3">
+        <label for="profOldPw" class="form-label fw-medium">Mật khẩu hiện tại</label>
+        <div class="input-group">
+          <input id="profOldPw" type="password" name="old_password" class="form-control" autocomplete="current-password" required autofocus>
+          <button type="button" class="btn btn-light border" data-bm-toggle-pw="profOldPw" aria-label="Hiện hoặc ẩn mật khẩu hiện tại">
+            <i class="bi bi-eye"></i>
+          </button>
+        </div>
+      </div>
+      <div class="mb-3">
+        <label for="profNewPw" class="form-label fw-medium">Mật khẩu mới</label>
+        <div class="input-group">
+          <input id="profNewPw" type="password" name="new_password" class="form-control" minlength="8" autocomplete="new-password" required>
+          <button type="button" class="btn btn-light border" data-bm-toggle-pw="profNewPw" aria-label="Hiện hoặc ẩn mật khẩu mới">
+            <i class="bi bi-eye"></i>
+          </button>
+        </div>
+        <div class="form-text">Tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số, khác mật khẩu hiện tại.</div>
+      </div>
+      <div class="mb-4">
+        <label for="profConfirmPw" class="form-label fw-medium">Xác nhận mật khẩu mới</label>
+        <div class="input-group">
+          <input id="profConfirmPw" type="password" name="confirm_password" class="form-control" minlength="8" autocomplete="new-password" required>
+          <button type="button" class="btn btn-light border" data-bm-toggle-pw="profConfirmPw" aria-label="Hiện hoặc ẩn xác nhận mật khẩu">
+            <i class="bi bi-eye"></i>
+          </button>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <button type="submit" class="btn btn-bm-primary flex-grow-1 justify-content-center" style="height: 42px;">
+          <i class="bi bi-key"></i> Đổi mật khẩu &amp; Tiếp tục
+        </button>
+      </div>
+    </form>
+
+    <div class="border-top mt-3 pt-3 text-center">
+      <form action="{{ url_for('auth.logout') }}" method="post" class="d-inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-link text-danger text-decoration-none small fw-semibold">
+          <i class="bi bi-box-arrow-right me-1"></i>Đăng xuất
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+{% else %}
 <div class="bm-page-header">
   <div>
     <h1 class="bm-page-title">Hồ sơ cá nhân</h1>
     <div class="bm-page-subtitle">Cập nhật thông tin liên hệ và bảo mật tài khoản</div>
   </div>
 </div>
-
-{% if user.must_change_password %}
-<div class="alert alert-warning border mb-4 d-flex align-items-start gap-2" role="alert">
-  <i class="bi bi-shield-exclamation fs-5"></i>
-  <div>
-    <strong>Yêu cầu đổi mật khẩu lần đầu:</strong> Bạn đang sử dụng mật khẩu tạm. Vui lòng tạo mật khẩu mới ở bên dưới để kích hoạt đầy đủ các chức năng hệ thống.
-  </div>
-</div>
-{% endif %}
 
 <div class="row g-4">
   <div class="col-12 col-lg-6">
@@ -53,13 +113,13 @@
   </div>
 
   <div class="col-12 col-lg-6">
-    <div class="bm-card h-100 {{ 'border-warning' if user.must_change_password else '' }}">
+    <div class="bm-card h-100">
       <h5 class="fw-bold mb-3">Đổi mật khẩu</h5>
       <form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="change_password">
         <div class="mb-3">
-          <label class="form-label fw-medium">Mật khẩu hiện tại</label>
+          <label for="profOldPw" class="form-label fw-medium">Mật khẩu hiện tại</label>
           <div class="input-group">
             <input id="profOldPw" type="password" name="old_password" class="form-control" autocomplete="current-password" required>
             <button type="button" class="btn btn-light border" data-bm-toggle-pw="profOldPw" aria-label="Hiện hoặc ẩn mật khẩu hiện tại">
@@ -68,7 +128,7 @@
           </div>
         </div>
         <div class="mb-3">
-          <label class="form-label fw-medium">Mật khẩu mới (≥ 8 ký tự, gồm chữ và số)</label>
+          <label for="profNewPw" class="form-label fw-medium">Mật khẩu mới (≥ 8 ký tự, gồm chữ và số)</label>
           <div class="input-group">
             <input id="profNewPw" type="password" name="new_password" class="form-control" minlength="8" autocomplete="new-password" required>
             <button type="button" class="btn btn-light border" data-bm-toggle-pw="profNewPw" aria-label="Hiện hoặc ẩn mật khẩu mới">
@@ -77,7 +137,7 @@
           </div>
         </div>
         <div class="mb-3">
-          <label class="form-label fw-medium">Xác nhận mật khẩu mới</label>
+          <label for="profConfirmPw" class="form-label fw-medium">Xác nhận mật khẩu mới</label>
           <div class="input-group">
             <input id="profConfirmPw" type="password" name="confirm_password" class="form-control" minlength="8" autocomplete="new-password" required>
             <button type="button" class="btn btn-light border" data-bm-toggle-pw="profConfirmPw" aria-label="Hiện hoặc ẩn xác nhận mật khẩu">
@@ -90,4 +150,5 @@
     </div>
   </div>
 </div>
+{% endif %}
 {% endblock %}

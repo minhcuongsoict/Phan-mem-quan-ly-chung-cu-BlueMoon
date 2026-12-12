@@ -5,14 +5,13 @@ Chỉ chạy trên CSDL mới/tạm. KHÔNG chạy --reset trên CSDL đang có 
 
 import argparse
 import os
-import secrets
-import string
 import sys
 from datetime import date, timedelta
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app import create_app
+from app.config import Config
 from app.models import (
     APT_OCCUPIED,
     APT_VACANT,
@@ -65,23 +64,13 @@ from app.models import (
 from app.utils import format_date_vn, format_vnd, log_audit, strip_accents
 
 
-def _resolve_seed_password(cli_password: str | None) -> tuple[str, bool]:
-    raw = (cli_password or os.getenv("SEED_DEFAULT_PASSWORD") or "").strip()
-    if raw:
-        return raw, False
-    alphabet = string.ascii_uppercase + string.ascii_lowercase + string.digits + "!@#$%*?"
-    chars = [
-        secrets.choice(string.ascii_uppercase),
-        secrets.choice(string.ascii_lowercase),
-        secrets.choice(string.digits),
-        secrets.choice("!@#$%*?"),
-    ] + [secrets.choice(alphabet) for _ in range(8)]
-    secrets.SystemRandom().shuffle(chars)
-    return "".join(chars), True
+def _resolve_seed_password(cli_password: str | None) -> str:
+    raw = (cli_password or os.getenv("SEED_DEFAULT_PASSWORD") or Config.DEFAULT_INITIAL_PASSWORD).strip()
+    return raw or Config.DEFAULT_INITIAL_PASSWORD
 
 
-def seed(reset: bool = False, default_password: str | None = None) -> None:
-    app = create_app()
+def seed(reset: bool = False, default_password: str | None = None, app_config: dict | None = None) -> None:
+    app = create_app(app_config)
     os.makedirs(app.config["INSTANCE_DIR"], exist_ok=True)
     with app.app_context():
         if reset:
@@ -93,8 +82,8 @@ def seed(reset: bool = False, default_password: str | None = None) -> None:
             print("CSDL đã có dữ liệu. Dùng --reset để tạo lại từ đầu.")
             return
 
-        initial_password, was_generated = _resolve_seed_password(default_password)
-        # 1. Tài khoản 4 vai trò RBAC khởi tạo ban đầu
+        initial_password = _resolve_seed_password(default_password)
+        # 1. Tài khoản 4 vai trò RBAC khởi tạo ban đầu (bắt buộc đổi mật khẩu ở lần đăng nhập đầu)
         users_data = [
             ("admin", "Nguyễn Minh Quân", "0901234001", "admin@bluemoon.vn", ROLE_ADMIN),
             ("ketoan", "Trần Thị Thu Hà", "0901234002", "ketoan@bluemoon.vn", ROLE_ACCOUNTANT),
@@ -103,7 +92,14 @@ def seed(reset: bool = False, default_password: str | None = None) -> None:
         ]
         users = {}
         for uname, fname, phone, email, role in users_data:
-            u = User(username=uname, full_name=fname, phone=phone, email=email, role=role)
+            u = User(
+                username=uname,
+                full_name=fname,
+                phone=phone,
+                email=email,
+                role=role,
+                must_change_password=True,
+            )
             u.set_password(initial_password)
             db.session.add(u)
             users[uname] = u
@@ -448,14 +444,12 @@ def seed(reset: bool = False, default_password: str | None = None) -> None:
             reason="Khởi tạo dữ liệu mẫu [DEMO] hệ thống BlueMoon v2.0",
         )
         db.session.commit()
-        print("Đã nạp dữ liệu mẫu [DEMO] BlueMoon v2.0 thành công!")
-        if was_generated:
-            print("Đã tự sinh mật khẩu khởi tạo cục bộ cho 4 tài khoản vai trò (vui lòng đổi ngay sau khi đăng nhập).")
+        print("Đã nạp dữ liệu mẫu [DEMO] BlueMoon v2.0 thành công! Các tài khoản khởi tạo bắt buộc đổi mật khẩu ở lần đăng nhập đầu.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--reset", action="store_true", help="Xóa toàn bộ bảng cũ và tạo lại")
-    parser.add_argument("--password", default=None, help="Mật khẩu khởi tạo (hoặc dùng biến môi trường SEED_DEFAULT_PASSWORD)")
+    parser.add_argument("--password", default=None, help="Mật khẩu khởi tạo tùy chọn (mặc định dùng cấu hình khởi tạo hệ thống)")
     args = parser.parse_args()
     seed(reset=args.reset, default_password=args.password)
