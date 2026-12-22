@@ -129,6 +129,7 @@
                   <table class="table bm-table">
                     <thead>
                       <tr>
+                        {% if can_collect %}<th style="width:2.5rem;" class="text-center"><input class="form-check-input" type="checkbox" id="bmPayAll" checked title="Chọn/bỏ tất cả"></th>{% endif %}
                         <th>Kỳ thu</th>
                         <th>Khoản thu / Chi tiết</th>
                         <th class="text-end">Phải thu</th>
@@ -139,6 +140,7 @@
                     <tbody>
                       {% for inv in unpaid_invoices %}
                       <tr>
+                        {% if can_collect %}<td class="text-center"><input class="form-check-input bm-pay-item" type="checkbox" name="pay_invoice_ids" form="bmMandatoryPayForm" value="{{ inv.id }}" data-remaining="{{ inv.remaining_amount }}" checked></td>{% endif %}
                         <td class="fw-semibold text-nowrap">{{ inv.billing_period.period_month|period_vn }}</td>
                         <td>
                           <div class="fw-medium">
@@ -177,23 +179,17 @@
                   <input type="hidden" name="invoice_versions" value="{{ version_token }}">
 
                   <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                    <span class="small fw-semibold text-muted">Chọn nhanh số tiền thu:</span>
+                    <span class="small fw-semibold text-muted">Tích chọn các khoản cần thu ở bảng trên:</span>
                     <div class="d-flex flex-wrap gap-2">
-                      <button type="button" class="bm-pill-btn bm-pill-mint py-1 px-2" data-bm-quick-amount="{{ selected_apt.total_debt }}">
-                        Thu đủ ({{ selected_apt.total_debt|vnd }})
-                      </button>
-                      {% if oldest_period_debt > 0 and oldest_period_debt < selected_apt.total_debt %}
-                      <button type="button" class="bm-pill-btn bm-pill-blue py-1 px-2" data-bm-quick-amount="{{ oldest_period_debt }}">
-                        Kỳ {{ oldest_period_month|period_vn }} ({{ oldest_period_debt|vnd }})
-                      </button>
-                      {% endif %}
+                      <button type="button" class="bm-pill-btn bm-pill-mint py-1 px-2" id="bmSelectAllBtn">Chọn tất cả</button>
+                      <button type="button" class="bm-pill-btn bm-pill-blue py-1 px-2" id="bmSelectNoneBtn">Bỏ chọn tất cả</button>
                     </div>
                   </div>
 
                   <div class="row g-3">
                     <div class="col-12 col-md-6">
-                      <label for="bmMandatoryAmount" class="form-label fw-medium">Số tiền thu (tối đa {{ selected_apt.total_debt|vnd }})</label>
-                      <input id="bmMandatoryAmount" type="text" name="amount" class="form-control fw-bold" value="{{ selected_apt.total_debt }}" placeholder="VD: 500000 hoặc 500.000" required>
+                      <label class="form-label fw-medium">Tổng tiền thu (các khoản đã chọn)</label>
+                      <div id="bmSelectedTotal" class="form-control fw-bold bg-light" data-total="0">0 đ</div>
                     </div>
                     <div class="col-12 col-md-6">
                       <label class="form-label fw-medium">Người nộp tiền</label>
@@ -221,7 +217,7 @@
                   <div id="bmFifoPreview" class="bm-fifo-preview mt-3"></div>
 
                   <div class="mt-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                    <span class="small text-muted"><i class="bi bi-info-circle me-1"></i>Phân bổ tự động từ kỳ cũ nhất đến mới nhất.</span>
+                    <span class="small text-muted"><i class="bi bi-info-circle me-1"></i>Chỉ thu đúng các khoản được tích chọn; mỗi khoản thu đủ phần còn thiếu.</span>
                     <button id="bmMandatorySubmitBtn" type="submit" class="btn btn-bm-primary" style="height: 42px;" data-bm-loading-text="Đang lập phiếu...">
                       <i class="bi bi-check2-circle"></i> Xác nhận thu &amp; In phiếu
                     </button>

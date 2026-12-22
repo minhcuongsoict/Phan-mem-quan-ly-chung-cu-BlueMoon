@@ -278,3 +278,47 @@ def test_rbac_matrix_and_immutable_audit_log(full_v2_env):
     with pytest.raises(IntegrityError):
         db.session.execute(text("DELETE FROM audit_logs WHERE id = :id"), {"id": log_row.id})
     db.session.rollback()
+
+
+def test_select_specific_invoices_pays_only_those_in_full(full_v2_env):
+    """Thủ quỹ tích chọn khoản nào thì chỉ thu đúng các khoản đó (mỗi khoản thu đủ phần còn thiếu), không gạch nợ FIFO."""
+    client, apt1, _apt2 = full_v2_env
+    login_as(client, ROLE_TREASURER)
+
+    unpaid = (
+        Invoice.query.join(BillingPeriod)
+        .filter(Invoice.apartment_id == apt1.id, Invoice.status.in_([INV_UNPAID, INV_PARTIAL]))
+        .order_by(BillingPeriod.period_month.asc(), Invoice.id.asc())
+        .all()
+    )
+    assert len(unpaid) >= 3  # căn 0601 có nhiều khoản (phí dịch vụ, gửi xe, điện, nước, internet)
+
+    # Chọn khoản thứ 1 và thứ 3, CỐ TÌNH bỏ qua khoản thứ 2 — chứng minh không phải FIFO
+    chosen = [unpaid[0], unpaid[2]]
+    skipped = unpaid[1]
+    expected_total = sum(inv.remaining_amount for inv in chosen)
+
+    res = client.post("/payments/collect", data={
+        "apartment_id": apt1.id,
+        "pay_mode": "mandatory",
+        "pay_invoice_ids": [str(inv.id) for inv in chosen],
+        "payer_name": "Lê Văn Dũng",
+        "method": METHOD_CASH,
+    })
+    assert res.status_code == 302
+
+    # Hai khoản được chọn đã thu đủ
+    for inv in chosen:
+        db.session.refresh(inv)
+        assert inv.status == INV_PAID
+        assert inv.remaining_amount == 0
+
+    # Khoản bị bỏ qua vẫn còn nguyên công nợ, không bị trừ tiền
+    db.session.refresh(skipped)
+    assert skipped.status == INV_UNPAID
+    assert skipped.amount_paid == 0
+
+    # Phiếu thu đúng tổng và phân bổ đúng vào các khoản đã chọn
+    pay = Payment.query.order_by(Payment.id.desc()).first()
+    assert pay.total_amount == expected_total
+    assert {a.invoice_id for a in pay.allocations.all()} == {inv.id for inv in chosen}

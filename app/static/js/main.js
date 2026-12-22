@@ -520,44 +520,43 @@
         syncMethod();
       });
 
-      // Xem trước gạch nợ FIFO & điền nhanh số tiền
+      // Thu theo các khoản được tích chọn (mỗi khoản thu đủ phần còn thiếu)
       const mandatoryForm = document.getElementById("bmMandatoryPayForm");
-      const amountInput = document.getElementById("bmMandatoryAmount");
       const previewBox = document.getElementById("bmFifoPreview");
       const submitBtn = document.getElementById("bmMandatorySubmitBtn");
-      if (mandatoryForm && amountInput && previewBox) {
-        const totalDebt = parseInt(mandatoryForm.dataset.totalDebt || "0", 10);
+      const totalBox = document.getElementById("bmSelectedTotal");
+      if (mandatoryForm) {
         const aptCode = mandatoryForm.dataset.aptCode || "";
+        const payItems = Array.prototype.slice.call(
+          document.querySelectorAll('.bm-pay-item[form="bmMandatoryPayForm"]')
+        );
+        const selectAll = document.getElementById("bmPayAll");
 
-        function updateFifoPreview() {
-          const val = parseVndInt(amountInput.value);
-          if (isNaN(val) || val <= 0) {
-            previewBox.innerHTML =
-              '<span class="text-danger"><i class="bi bi-exclamation-circle me-1"></i>Vui lòng nhập số tiền hợp lệ lớn hơn 0 đ.</span>';
-            if (submitBtn) submitBtn.disabled = true;
-            return;
+        function updateSelectedPreview() {
+          let total = 0;
+          let count = 0;
+          payItems.forEach(function (cb) {
+            if (cb.checked) {
+              total += parseInt(cb.dataset.remaining || "0", 10) || 0;
+              count += 1;
+            }
+          });
+          if (totalBox) {
+            totalBox.textContent = formatVnd(total);
+            totalBox.dataset.total = String(total);
           }
-          if (val > totalDebt) {
+          if (previewBox) {
             previewBox.innerHTML =
-              '<span class="text-danger fw-semibold"><i class="bi bi-x-circle me-1"></i>Số tiền (' +
-              formatVnd(val) +
-              ") vượt quá tổng công nợ hiện tại (" +
-              formatVnd(totalDebt) +
-              "). Hệ thống không nhận nộp dư.</span>";
-            if (submitBtn) submitBtn.disabled = true;
-            return;
+              count === 0
+                ? '<span class="text-danger"><i class="bi bi-exclamation-circle me-1"></i>Vui lòng tích chọn ít nhất một khoản cần thu.</span>'
+                : '<div class="d-flex flex-wrap justify-content-between gap-2"><span>Số khoản đã chọn: <strong>' +
+                  count +
+                  '</strong></span><span>Tổng thu: <strong class="text-primary">' +
+                  formatVnd(total) +
+                  "</strong></span></div>";
           }
-          const remain = Math.max(0, totalDebt - val);
-          const statusNote =
-            remain === 0
-              ? '<span class="text-success fw-semibold">Sẽ thanh toán đủ toàn bộ công nợ</span>'
-              : 'Còn lại sau thu: <strong class="text-danger">' + formatVnd(remain) + "</strong>";
-          previewBox.innerHTML =
-            '<div class="d-flex flex-wrap justify-content-between gap-2">' +
-            '<span>Số tiền thu: <strong class="text-primary">' + formatVnd(val) + "</strong></span>" +
-            "<span>" + statusNote + "</span>" +
-            "</div>";
-          if (submitBtn) submitBtn.disabled = false;
+          if (submitBtn) submitBtn.disabled = count === 0;
+          if (selectAll) selectAll.checked = payItems.length > 0 && count === payItems.length;
 
           // Cập nhật nội dung hộp thoại xác nhận trước khi lập phiếu thu
           const payer = (mandatoryForm.querySelector('[name="payer_name"]')?.value || "").trim();
@@ -568,25 +567,38 @@
             '<div class="p-3 bg-light rounded-3 border small">' +
             '<div class="d-flex justify-content-between py-1"><span class="text-muted">Căn hộ:</span><strong>' + bmEscapeHtml(aptCode) + "</strong></div>" +
             '<div class="d-flex justify-content-between py-1"><span class="text-muted">Người nộp:</span><strong>' + (payer ? bmEscapeHtml(payer) : "—") + "</strong></div>" +
-            '<div class="d-flex justify-content-between py-1"><span class="text-muted">Số tiền thu:</span><strong class="text-primary fs-6">' + formatVnd(val) + "</strong></div>" +
+            '<div class="d-flex justify-content-between py-1"><span class="text-muted">Số khoản thu:</span><strong>' + count + "</strong></div>" +
+            '<div class="d-flex justify-content-between py-1"><span class="text-muted">Tổng tiền thu:</span><strong class="text-primary fs-6">' + formatVnd(total) + "</strong></div>" +
             '<div class="d-flex justify-content-between py-1"><span class="text-muted">Hình thức:</span><strong>' + methodLabel + (bankRef ? " (" + bmEscapeHtml(bankRef) + ")" : "") + "</strong></div>" +
-            '<div class="d-flex justify-content-between py-1 border-top mt-1 pt-2"><span class="text-muted">Nợ còn lại dự kiến:</span><strong class="' + (remain > 0 ? "text-danger" : "text-success") + '">' + formatVnd(remain) + "</strong></div>" +
             "</div>";
         }
 
-        amountInput.addEventListener("input", updateFifoPreview);
+        payItems.forEach(function (cb) {
+          cb.addEventListener("change", updateSelectedPreview);
+        });
         mandatoryForm.querySelectorAll('[name="payer_name"], [name="method"], [name="bank_ref"]').forEach(function (el) {
-          el.addEventListener("change", updateFifoPreview);
-          el.addEventListener("input", updateFifoPreview);
+          el.addEventListener("change", updateSelectedPreview);
+          el.addEventListener("input", updateSelectedPreview);
         });
-        collectDesk.querySelectorAll("[data-bm-quick-amount]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
-            amountInput.value = btn.dataset.bmQuickAmount;
-            updateFifoPreview();
-            amountInput.focus();
+        if (selectAll) {
+          selectAll.addEventListener("change", function () {
+            payItems.forEach(function (cb) { cb.checked = selectAll.checked; });
+            updateSelectedPreview();
           });
-        });
-        updateFifoPreview();
+        }
+        const selAllBtn = document.getElementById("bmSelectAllBtn");
+        const selNoneBtn = document.getElementById("bmSelectNoneBtn");
+        if (selAllBtn)
+          selAllBtn.addEventListener("click", function () {
+            payItems.forEach(function (cb) { cb.checked = true; });
+            updateSelectedPreview();
+          });
+        if (selNoneBtn)
+          selNoneBtn.addEventListener("click", function () {
+            payItems.forEach(function (cb) { cb.checked = false; });
+            updateSelectedPreview();
+          });
+        updateSelectedPreview();
       }
     }
   });

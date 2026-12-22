@@ -119,11 +119,17 @@ def collect():
             return redirect(url_for("payments.collect", apt_id=apt.id, q=q))
 
         if pay_mode == "mandatory":
-            amount = parse_int(request.form.get("amount"))
             submitted_versions = request.form.get("invoice_versions", "")
+            selected_ids = set()
+            for _raw in request.form.getlist("pay_invoice_ids"):
+                _iid = parse_int(_raw, 0)
+                if _iid:
+                    selected_ids.add(_iid)
+            select_mode = bool(selected_ids)
+            amount = parse_int(request.form.get("amount"))
 
-            if amount is None or amount <= 0:
-                flash("Số tiền thu không hợp lệ (vui lòng nhập số nguyên dương, VD: 500000 hoặc 500.000).", "danger")
+            if not select_mode and (amount is None or amount <= 0):
+                flash("Vui lòng chọn ít nhất một khoản cần thu (hoặc nhập số tiền hợp lệ).", "danger")
                 return redirect(url_for("payments.collect", apt_id=apt.id))
 
             for _attempt in range(5):
@@ -138,6 +144,15 @@ def collect():
                 if not unpaid_invs:
                     flash("Không còn khoản phải nộp cho căn hộ này.", "info")
                     return redirect(url_for("payments.collect", apt_id=apt.id))
+
+                if select_mode:
+                    selected_invs = [inv for inv in unpaid_invs if inv.id in selected_ids]
+                    if len(selected_invs) != len(selected_ids):
+                        flash("Danh sách khoản phải nộp đã thay đổi, vui lòng tải lại!", "danger")
+                        return redirect(url_for("payments.collect", apt_id=apt.id))
+                    amount = sum(i.remaining_amount for i in selected_invs)
+                else:
+                    selected_invs = unpaid_invs
 
                 if amount > total_debt:
                     flash(
@@ -161,18 +176,18 @@ def collect():
                         method=method,
                         bank_ref=bank_ref,
                         collector_id=user.id,
-                        note=note or "Thu phí bắt buộc (FIFO)",
+                        note=note or "Thu phí bắt buộc",
                     )
                     db.session.add(pay)
                     db.session.flush()
 
                     remaining_to_allocate = amount
                     version_conflict = False
-                    for inv in unpaid_invs:
+                    for inv in selected_invs:
                         if remaining_to_allocate <= 0:
                             break
                         need = inv.remaining_amount
-                        alloc = min(need, remaining_to_allocate)
+                        alloc = need if select_mode else min(need, remaining_to_allocate)
                         updated_rows = (
                             db.session.query(Invoice)
                             .filter(Invoice.id == inv.id, Invoice.version == inv.version)
