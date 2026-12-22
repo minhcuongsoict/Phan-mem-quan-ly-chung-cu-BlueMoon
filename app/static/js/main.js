@@ -4,7 +4,15 @@
 
 (function () {
   "use strict";
-
+  // Thoát ký tự HTML để chống XSS khi chèn dữ liệu người dùng vào innerHTML
+  function bmEscapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
   // 1. Phím tắt Ctrl+K hoặc / để focus ô tìm kiếm nhanh
   document.addEventListener("keydown", function (e) {
     const activeTag = document.activeElement ? document.activeElement.tagName : "";
@@ -558,10 +566,10 @@
           const bankRef = (mandatoryForm.querySelector('[name="bank_ref"]')?.value || "").trim();
           mandatoryForm.dataset.bmConfirmDetailsHtml =
             '<div class="p-3 bg-light rounded-3 border small">' +
-            '<div class="d-flex justify-content-between py-1"><span class="text-muted">Căn hộ:</span><strong>' + aptCode + "</strong></div>" +
-            '<div class="d-flex justify-content-between py-1"><span class="text-muted">Người nộp:</span><strong>' + (payer || "—") + "</strong></div>" +
+            '<div class="d-flex justify-content-between py-1"><span class="text-muted">Căn hộ:</span><strong>' + bmEscapeHtml(aptCode) + "</strong></div>" +
+            '<div class="d-flex justify-content-between py-1"><span class="text-muted">Người nộp:</span><strong>' + (payer ? bmEscapeHtml(payer) : "—") + "</strong></div>" +
             '<div class="d-flex justify-content-between py-1"><span class="text-muted">Số tiền thu:</span><strong class="text-primary fs-6">' + formatVnd(val) + "</strong></div>" +
-            '<div class="d-flex justify-content-between py-1"><span class="text-muted">Hình thức:</span><strong>' + methodLabel + (bankRef ? " (" + bankRef + ")" : "") + "</strong></div>" +
+            '<div class="d-flex justify-content-between py-1"><span class="text-muted">Hình thức:</span><strong>' + methodLabel + (bankRef ? " (" + bmEscapeHtml(bankRef) + ")" : "") + "</strong></div>" +
             '<div class="d-flex justify-content-between py-1 border-top mt-1 pt-2"><span class="text-muted">Nợ còn lại dự kiến:</span><strong class="' + (remain > 0 ? "text-danger" : "text-success") + '">' + formatVnd(remain) + "</strong></div>" +
             "</div>";
         }
