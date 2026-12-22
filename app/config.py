@@ -60,3 +60,12 @@ class Config:
         os.getenv("TEMP_SECRET_DIR"),
         os.path.join("instance", ".temp_pw_tokens"),
     )
+
+    # Trợ lý AI: để trống GEMINI_API_KEY thì trợ lý chỉ tra cứu bài hướng dẫn có sẵn
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+    # Dự án mới nên dùng gemini-3.5-flash-lite (rẻ, có bậc miễn phí) hoặc gemini-3.8-flash (mạnh hơn).
+    # Kiểm tra tên model hiện hành tại https://aistudio.google.com.
+    ASSISTANT_MODEL = os.getenv("ASSISTANT_MODEL", "").strip() or "gemini-3.5-flash-lite"
+    ASSISTANT_TIMEOUT_SECONDS = max(5, int(os.getenv("ASSISTANT_TIMEOUT_SECONDS", "30")))
+    ASSISTANT_MAX_PER_MINUTE = max(1, int(os.getenv("ASSISTANT_MAX_PER_MINUTE", "10")))
+    ASSISTANT_MAX_AI_PER_DAY = max(0, int(os.getenv("ASSISTANT_MAX_AI_PER_DAY", "100")))

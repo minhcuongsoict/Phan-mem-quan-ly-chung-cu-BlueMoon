@@ -135,6 +135,7 @@ pytest -v
 | Chức năng / Màn hình | Trưởng BQT (`ADMIN`) | Kế toán (`ACCOUNTANT`) | Thủ quỹ (`TREASURER`) | Quản lý Cư dân (`STAFF`) |
 | :--- | :---: | :---: | :---: | :---: |
 | Đăng nhập, Hồ sơ cá nhân, Đổi mật khẩu | ✔ | ✔ | ✔ | ✔ |
+| Trợ lý BlueMoon (chatbot hướng dẫn, chỉ đọc) | ✔ | ✔ | ✔ | ✔ |
 | Quản lý tài khoản & Phân quyền (`/auth/users`) | **✔** | ✘ | ✘ | ✘ |
 | Căn hộ 30 tầng, Import Excel, Chuyển nhượng | Chỉ xem | Chỉ xem cơ bản | Chỉ xem cơ bản | **✔ (Chịu trách nhiệm)** |
 | Nhân khẩu (CCCD), Biến động, Tạm trú/Tạm vắng | Chỉ xem | ✘ *(Ẩn CCCD)* | ✘ *(Ẩn CCCD)* | **✔ (Chịu trách nhiệm)** |
@@ -204,3 +205,21 @@ pytest -v
     │   └── reports/                        # Báo cáo tháng, hộ, gửi xe [v2], tiện ích [v2], quỹ, nhân khẩu & Excel
     └── templates/                          # Giao diện Jinja2 tích hợp CSRF token
 ```
+
+---
+
+## 7. Trợ lý BlueMoon (chatbot)
+
+Nút **Hỏi trợ lý** ở góc phải dưới mọi trang sau khi đăng nhập. Trợ lý hướng dẫn cách dùng phần mềm theo vai trò và trả lời câu hỏi về quản lý chung cư. Trợ lý **không đọc CSDL và không thực hiện thao tác nào**.
+
+| Cấu hình trong `.env` | Cách hoạt động |
+| :--- | :--- |
+| `GEMINI_API_KEY` để trống | Tìm bài phù hợp trong kho bài có sẵn. Không gửi gì ra Internet, không tốn phí. |
+| Có `GEMINI_API_KEY` | Google Gemini trả lời dựa trên kho bài, hiểu câu hỏi nối tiếp. Khi lỗi mạng hoặc hết lượt thì tự quay về kho bài. |
+
+- **Bật AI:** tạo khóa miễn phí tại <https://aistudio.google.com/apikey>, điền `GEMINI_API_KEY` vào `.env`, chạy `pip install -r requirements.txt` rồi khởi động lại. Không commit khóa lên GitHub.
+- **Chọn model:** mặc định `gemini-3.5-flash-lite` (rẻ, có bậc miễn phí). Muốn trả lời mạnh hơn thì đặt `ASSISTANT_MODEL=gemini-3.8-flash`. Tên model hiện hành xem tại Google AI Studio; dùng SDK `google-genai`.
+- **Giới hạn chi phí:** `ASSISTANT_MAX_PER_MINUTE` (mỗi phút) và `ASSISTANT_MAX_AI_PER_DAY` (mỗi ngày), tính cho từng tài khoản. Bộ đếm nằm trong bộ nhớ nên về 0 khi khởi động lại.
+- **Dữ liệu cá nhân:** số CCCD, số điện thoại và email được che trước khi gửi. Họ tên, biển số thì **không** nhận diện được, nên người dùng không được nhập.
+- **Cập nhật nội dung:** sửa [knowledge.py](app/modules/assistant/knowledge.py) khi đổi tên nút, quyền, quy tắc hoặc khi luật thay đổi. Bài về pháp luật được đối chiếu ngày 22/12/2026; Luật Nhà ở 2026 có hiệu lực từ 01/7/2027 nên cần rà lại trước ngày đó.
+- **Kiểm thử:** [test_assistant.py](tests/test_assistant.py), không gọi ra Internet.

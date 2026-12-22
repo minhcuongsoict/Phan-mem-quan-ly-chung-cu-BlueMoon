@@ -1,0 +1,35 @@
+{# Trợ lý BlueMoon: nút nổi + khung chat, hiện trên mọi trang sau khi đăng nhập #}
+<div id="bmAssistant" class="bm-assistant no-print"
+     data-url="{{ url_for('assistant.ask') }}"
+     data-csrf="{{ csrf_token() }}"
+     data-user="{{ current_user.id }}">
+  <button type="button" id="bmAssistantToggle" class="bm-assistant-toggle" aria-expanded="false" aria-controls="bmAssistantPanel">
+    <i class="bi bi-chat-dots-fill" aria-hidden="true"></i><span>Hỏi trợ lý</span>
+  </button>
+
+  <section id="bmAssistantPanel" class="bm-assistant-panel" role="dialog" aria-labelledby="bmAssistantTitle" hidden>
+    <header class="bm-assistant-head">
+      <h2 id="bmAssistantTitle">Trợ lý BlueMoon</h2>
+      <button type="button" id="bmAssistantClear" class="btn btn-light btn-sm border">Hỏi mới</button>
+      <button type="button" id="bmAssistantClose" class="btn-close" aria-label="Đóng trợ lý"></button>
+    </header>
+
+    <div id="bmAssistantLog" class="bm-assistant-log" role="log" aria-live="polite" tabindex="0" aria-label="Nội dung trao đổi">
+      <div class="bm-assistant-intro">
+        <p>Chào {{ current_user.full_name }}! Bạn cần tìm cách dùng phần mềm hay hỏi về quản lý chung cư?</p>
+        {% for q in assistant_suggestions %}
+        <button type="button" class="bm-assistant-chip">{{ q }}</button>
+        {% endfor %}
+      </div>
+    </div>
+
+    <form id="bmAssistantForm" class="bm-assistant-form">
+      <label for="bmAssistantInput" class="visually-hidden">Câu hỏi</label>
+      <textarea id="bmAssistantInput" class="form-control" rows="1" maxlength="1000" placeholder="Nhập câu hỏi..." autocomplete="off"></textarea>
+      <button type="submit" id="bmAssistantSend" class="btn btn-bm-primary" aria-label="Gửi câu hỏi"><i class="bi bi-send-fill" aria-hidden="true"></i></button>
+    </form>
+    <p class="bm-assistant-foot">
+      {% if assistant_ai_enabled %}Câu trả lời do AI tạo, có thể sai. Không nhập CCCD, mật khẩu hay thông tin riêng của cư dân.{% else %}Đang tra cứu từ bài hướng dẫn có sẵn.{% endif %}
+    </p>
+  </section>
+</div>
