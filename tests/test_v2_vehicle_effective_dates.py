@@ -79,6 +79,7 @@ def test_vehicle_scheduling_and_reports(v2_client):
     assert "Hủy lịch ngừng" in page
     login_as(v2_client, ROLE_ACCOUNTANT)
     page = v2_client.get("/").get_data(as_text=True)
-    assert "Xe máy đang gửi: <strong>1</strong>" in page
+    assert "Xe máy đang gửi" in page
+    assert ">1 xe</div>" in page
     page = v2_client.get("/reports/", query_string={"period": month, "apt_q": apt.code}).get_data(as_text=True)
     assert re.search(r'>Xe máy</td>\s*<td class="text-end">1</td>', page)

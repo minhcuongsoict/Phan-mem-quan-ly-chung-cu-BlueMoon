@@ -613,6 +613,8 @@ def apartment_detail(apt_id: int):
         elif action == "edit_resident":
             res_id = parse_int(request.form.get("resident_id"), 0)
             res = db.get_or_404(Resident, res_id)
+            if res.apartment_id != apt.id:
+                abort(404)
             full_name = request.form.get("full_name", "").strip()
             dob = parse_date(request.form.get("dob"))
             gender = request.form.get("gender", res.gender)
@@ -649,6 +651,8 @@ def apartment_detail(apt_id: int):
             new_owner_id = parse_int(request.form.get("new_owner_resident_id"))
 
             res = db.get_or_404(Resident, res_id)
+            if res.apartment_id != apt.id:
+                abort(404)
             if eff_date is None or eff_date > date.today():
                 flash("Ngày hiệu lực biến động không hợp lệ hoặc ở tương lai.", "danger")
                 return redirect(url_for("residents.apartment_detail", apt_id=apt.id))
@@ -666,6 +670,8 @@ def apartment_detail(apt_id: int):
                 res.is_owner = False
                 if new_owner_id:
                     new_owner_res = db.get_or_404(Resident, new_owner_id)
+                    if new_owner_res.apartment_id != apt.id:
+                        abort(404)
                     new_owner_res.is_owner = True
                     new_owner_res.relationship = "Chủ hộ"
                     apt.current_owner_name = new_owner_res.full_name

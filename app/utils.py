@@ -6,7 +6,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Iterable
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from unidecode import unidecode
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
@@ -121,7 +121,7 @@ def format_datetime_vn(value) -> str:
     if not value:
         return "—"
     if isinstance(value, datetime):
-        return value.strftime("%d/%m/%Y %H:%M")
+        return (value + timedelta(hours=7)).strftime("%d/%m/%Y %H:%M")
     return str(value)
 
 

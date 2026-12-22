@@ -853,10 +853,10 @@ def fee_notices(period_id: int):
             .all()
         )
         prior_debt = sum(i.remaining_amount for i in prior_unpaid)
-        curr_due = sum(i.amount_due for i in curr_invs)
-        standard_due = sum(i.amount_due for i in curr_invs if i.fee_type.fee_category == "STANDARD")
-        parking_due = sum(i.amount_due for i in curr_invs if i.fee_type.fee_category == "PARKING")
-        utility_due = sum(i.amount_due for i in curr_invs if i.fee_type.fee_category == "UTILITY")
+        curr_due = sum(i.remaining_amount for i in curr_invs)
+        standard_due = sum(i.remaining_amount for i in curr_invs if i.fee_type.fee_category == "STANDARD")
+        parking_due = sum(i.remaining_amount for i in curr_invs if i.fee_type.fee_category == "PARKING")
+        utility_due = sum(i.remaining_amount for i in curr_invs if i.fee_type.fee_category == "UTILITY")
         notices.append(
             {
                 "apt": apt,
