@@ -1,0 +1,152 @@
+/* Trợ lý BlueMoon: nút nổi và khung chat */
+.bm-assistant [hidden] { display: none !important; }
+
+.bm-assistant-toggle {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1035;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--bm-primary);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+}
+.bm-assistant-toggle:hover { background: var(--bm-primary-hover); }
+
+/* Chừa chỗ cuối trang để nút không che bảng và phân trang */
+body:has(.bm-assistant) .bm-main { padding-bottom: 88px; }
+
+.bm-assistant-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1035;
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  height: min(620px, calc(100dvh - 100px));
+  overflow: hidden;
+  background: var(--bm-surface);
+  border: 1px solid var(--bm-border-strong);
+  border-radius: var(--bm-radius);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+}
+
+.bm-assistant-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--bm-border);
+}
+.bm-assistant-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.05em;
+  font-weight: 700;
+}
+
+.bm-assistant-log {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+}
+
+.bm-assistant-chip {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 12px;
+  text-align: left;
+  background: var(--bm-surface);
+  color: var(--bm-primary);
+  border: 1px solid var(--bm-border-strong);
+  border-radius: var(--bm-radius-sm);
+}
+.bm-assistant-chip:hover { background: var(--bm-primary-soft); }
+
+.bm-assistant-msg {
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.bm-assistant-msg p { margin: 0 0 8px; }
+.bm-assistant-msg ol,
+.bm-assistant-msg ul { margin: 0 0 8px; padding-left: 22px; }
+.bm-assistant-msg li { margin-bottom: 4px; }
+.bm-assistant-msg > :last-child { margin-bottom: 0; }
+
+.bm-assistant-msg.is-user {
+  width: fit-content;
+  max-width: 85%;
+  margin-left: auto;
+  padding: 8px 12px;
+  background: var(--bm-primary-soft);
+  border-radius: var(--bm-radius);
+}
+.bm-assistant-msg.is-user p { white-space: pre-wrap; }
+.bm-assistant-msg.is-waiting { color: var(--bm-muted); }
+.bm-assistant-msg.is-error {
+  padding: 9px 12px;
+  color: var(--bm-danger);
+  background: var(--bm-danger-soft);
+  border-radius: var(--bm-radius-sm);
+}
+.bm-assistant-notice {
+  padding: 7px 10px;
+  color: var(--bm-warning);
+  background: var(--bm-warning-soft);
+  border-radius: var(--bm-radius-sm);
+}
+
+.bm-assistant-links { margin-top: 10px; }
+.bm-assistant-links a { display: block; width: fit-content; margin-top: 8px; }
+.bm-assistant-links a.is-screen {
+  padding: 7px 14px;
+  background: var(--bm-primary);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: var(--bm-radius-sm);
+}
+.bm-assistant-links a.is-screen:hover { background: var(--bm-primary-hover); }
+.bm-assistant-links a.is-source { font-size: 0.92em; color: var(--bm-primary); }
+
+.bm-assistant-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 14px 6px;
+  border-top: 1px solid var(--bm-border);
+}
+.bm-assistant-form textarea { resize: none; min-height: 42px; max-height: 120px; }
+.bm-assistant-form .btn { flex: none; min-height: 42px; }
+
+.bm-assistant-foot {
+  margin: 0;
+  padding: 0 14px 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--bm-muted);
+}
+
+@media (max-width: 575.98px) {
+  .bm-assistant-toggle { right: 12px; bottom: 12px; }
+  .bm-assistant-panel {
+    inset: 0;
+    width: auto;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    z-index: 1040;
+  }
+  /* 16px để iPhone không tự phóng to khi chạm vào ô nhập */
+  .bm-assistant-form textarea { font-size: 16px; }
+}

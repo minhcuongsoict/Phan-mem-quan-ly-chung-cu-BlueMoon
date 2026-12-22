@@ -69,18 +69,20 @@ def create_app(test_config: dict | None = None) -> Flask:
             "today_vn": format_date_vn(date.today()),
         }
 
-    # Đăng ký 5 Blueprint phân hệ
+    # Đăng ký 6 Blueprint phân hệ
     from app.modules.auth import auth_bp
     from app.modules.residents import residents_bp
     from app.modules.fees import fees_bp
     from app.modules.payments import payments_bp
     from app.modules.reports import reports_bp
+    from app.modules.assistant import assistant_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(residents_bp)
     app.register_blueprint(fees_bp)
     app.register_blueprint(payments_bp)
     app.register_blueprint(reports_bp)
+    app.register_blueprint(assistant_bp)
 
     @app.route("/")
     @login_required
