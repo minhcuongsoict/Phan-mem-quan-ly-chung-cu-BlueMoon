@@ -1,33 +1,51 @@
 {% extends "base.html" %}
-{% block title %}Tạm trú / Tạm vắng — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state, pagination_bar, sort_th %}
+{% block title %}Tạm trú &amp; Tạm vắng — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+<div class="bm-page-header">
   <div>
-    <h1 class="bm-page-title">Khai báo Tạm trú / Tạm vắng (UC-07)</h1>
-    <div class="bm-page-subtitle">Tuân thủ Luật Cư trú 2020 · Tự chuyển Hết hiệu lực khi quá hạn & cảnh báo trước 7 ngày</div>
+    <h1 class="bm-page-title">Tạm trú &amp; Tạm vắng</h1>
+    <div class="bm-page-subtitle">Theo dõi hiệu lực hồ sơ cư trú và cảnh báo trước 7 ngày hết hạn</div>
   </div>
   {% if can_manage %}
   <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addTempModal">
     <i class="bi bi-plus-lg"></i> Khai báo mới
   </button>
   {% else %}
-  <span class="bm-badge bm-badge-blue">Chế độ giám sát (Chỉ đọc)</span>
+  <span class="bm-badge bm-badge-blue">Chỉ xem</span>
   {% endif %}
 </div>
 
+<form method="get" class="bm-filter-bar">
+  <div class="bm-filter-search">
+    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Tìm mã căn, họ tên, số CCCD...">
+  </div>
+  <select name="status" class="form-select bm-filter-select" onchange="this.form.submit()">
+    <option value="">Tất cả trạng thái</option>
+    <option value="ACTIVE" {{ 'selected' if status_filter == 'ACTIVE' else '' }}>Đang hiệu lực</option>
+    <option value="EXPIRING" {{ 'selected' if status_filter == 'EXPIRING' else '' }}>Sắp hết hạn (≤ 7 ngày)</option>
+    <option value="ENDED" {{ 'selected' if status_filter == 'ENDED' else '' }}>Hết hiệu lực</option>
+  </select>
+  <button type="submit" class="btn btn-bm-secondary"><i class="bi bi-funnel"></i> Lọc</button>
+  {% if q or status_filter %}
+    <a href="{{ url_for('residents.temp_residences') }}" class="btn btn-bm-secondary">Xóa lọc</a>
+  {% endif %}
+</form>
+
+{% set extra = {'q': q, 'status': status_filter, 'sort': sort_key, 'dir': sort_dir} %}
 <div class="bm-table-wrap">
   <div class="table-responsive">
     <table class="table bm-table">
       <thead>
         <tr>
-          <th>Căn hộ</th>
-          <th>Họ và tên</th>
+          {{ sort_th('Căn hộ', 'apt', sort_key, sort_dir, 'residents.temp_residences', extra) }}
+          {{ sort_th('Họ và tên', 'full_name', sort_key, sort_dir, 'residents.temp_residences', extra) }}
           <th>Loại</th>
           <th>CCCD</th>
-          <th>Nơi thường trú → Phòng / Nơi đến</th>
-          <th>Thời hạn</th>
-          <th>Trạng thái</th>
+          <th>Địa chỉ → Nơi đến</th>
+          {{ sort_th('Thời hạn', 'end_date', sort_key, sort_dir, 'residents.temp_residences', extra) }}
+          {{ sort_th('Trạng thái', 'status', sort_key, sort_dir, 'residents.temp_residences', extra) }}
           {% if can_manage %}<th class="text-end">Thao tác</th>{% endif %}
         </tr>
       </thead>
@@ -39,7 +57,7 @@
           <td>{{ r.type|status_label }}</td>
           <td>{{ r.cccd or '—' }}</td>
           <td class="small">{{ r.address or '—' }} → <strong>{{ r.destination or r.apartment.code }}</strong></td>
-          <td>{{ r.start_date|date_vn }} → {{ r.end_date|date_vn }}</td>
+          <td class="text-nowrap">{{ r.start_date|date_vn }} → {{ r.end_date|date_vn }}</td>
           <td>
             {% if r.is_expiring_soon %}
               <span class="bm-badge bm-badge-amber">Sắp hết hạn (≤ 7 ngày)</span>
@@ -52,54 +70,61 @@
           {% if can_manage %}
           <td class="text-end">
             {% if r.effective_status == 'ACTIVE' or r.needs_residency_confirmation %}
-            <form method="post" class="d-inline">
+            <form method="post" class="d-inline-flex flex-column align-items-end gap-1">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="action" value="end">
               <input type="hidden" name="temp_id" value="{{ r.id }}">
               {% if r.needs_residency_confirmation %}
-              <label class="form-label small">
+              <label class="form-label small mb-1 text-start">
                 Loại cư trú trước khi tạm vắng
-                <select name="registered_status" class="form-select form-select-sm" required>
+                <select name="registered_status" class="form-select form-select-sm mt-1" required>
                   <option value="">Chọn theo hồ sơ nhân khẩu</option>
                   <option value="PERMANENT">Thường trú</option>
                   <option value="TEMPORARY_RESIDENCE">Tạm trú</option>
                 </select>
               </label>
               {% endif %}
-              <button class="bm-pill-btn bm-pill-amber py-1 px-2">{{ 'Xác nhận và kết thúc' if r.needs_residency_confirmation else 'Kết thúc sớm' }}</button>
+              <button type="submit" class="bm-pill-btn bm-pill-amber py-1 px-2">
+                {{ 'Xác nhận và kết thúc' if r.needs_residency_confirmation else 'Kết thúc sớm' }}
+              </button>
             </form>
             {% endif %}
           </td>
           {% endif %}
         </tr>
         {% else %}
-        <tr><td colspan="8" class="text-center text-muted py-4">Chưa có hồ sơ tạm trú / tạm vắng nào.</td></tr>
+        <tr>
+          <td colspan="{{ 8 if can_manage else 7 }}" class="p-0">
+            {{ empty_state('bi-person-badge', 'Chưa có hồ sơ tạm trú / tạm vắng', 'Các khai báo tạm trú hoặc tạm vắng cư dân sẽ được quản lý tại đây.', 'Xóa bộ lọc' if (q or status_filter) else ('Khai báo mới' if can_manage else ''), url_for('residents.temp_residences') if (q or status_filter) else '', '#addTempModal' if (not (q or status_filter) and can_manage) else '') }}
+          </td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {{ pagination_bar(pagination, 'residents.temp_residences', 'page', extra) }}
 </div>
 
 {% if can_manage %}
-<div class="modal fade" id="addTempModal" tabindex="-1">
-  <div class="modal-dialog">
+<div class="modal fade" id="addTempModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form method="post" class="modal-content">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Khai báo tạm trú / tạm vắng</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
       </div>
       <div class="modal-body">
         <div class="row g-2 mb-3">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Loại khai báo</label>
             <select name="type" class="form-select">
               <option value="TEMPORARY_RESIDENCE">Tạm trú (người thuê / ở nhờ)</option>
               <option value="TEMPORARY_ABSENCE">Tạm vắng (nhân khẩu đi xa)</option>
             </select>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Căn hộ</label>
             <select name="apartment_id" class="form-select">
               {% for a in apartments %}
@@ -118,21 +143,21 @@
           </select>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-7">
+          <div class="col-12 col-sm-7">
             <label class="form-label fw-medium">Họ và tên</label>
             <input type="text" name="full_name" class="form-control" placeholder="Bỏ trống nếu đã chọn nhân khẩu trên">
           </div>
-          <div class="col-5">
+          <div class="col-12 col-sm-5">
             <label class="form-label fw-medium">CCCD (12 số)</label>
             <input type="text" name="cccd" maxlength="12" class="form-control">
           </div>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Từ ngày</label>
             <input type="date" name="start_date" class="form-control" required>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Đến ngày</label>
             <input type="date" name="end_date" class="form-control" required>
           </div>
@@ -142,7 +167,7 @@
           <input type="text" name="address" class="form-control" required>
         </div>
         <div class="mb-3">
-          <label class="form-label fw-medium">Số phòng tạm trú hoặc nơi chuyển đến tạm vắng</label>
+          <label class="form-label fw-medium">Phòng tạm trú hoặc nơi chuyển đến</label>
           <input type="text" name="destination" class="form-control" required>
         </div>
         <div class="mb-0">
@@ -151,7 +176,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
         <button type="submit" class="btn btn-bm-primary">Lưu khai báo</button>
       </div>
     </form>

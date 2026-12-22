@@ -1,24 +1,219 @@
 """Phân hệ Tài khoản, Đăng nhập, Khóa 15 phút, RBAC & Sao lưu/Khôi phục CSDL (SCR-01..03, SCR-12)."""
 
+import base64
+import hashlib
+import hmac
 import io
+import json
 import os
 import re
+import secrets
 import sqlite3
+import string
+import time
 from datetime import datetime, timedelta, timezone
 from flask import abort, current_app, flash, redirect, render_template, request, send_file, session, url_for
 from app.decorators import get_current_user, login_required, role_required
-from app.models import ROLE_ACCOUNTANT, ROLE_ADMIN, ROLE_LABELS, User, db, utc_now
+from app.models import AuditLog, ROLE_ACCOUNTANT, ROLE_ADMIN, ROLE_LABELS, User, db, utc_now
 from app.modules.auth import auth_bp
-from app.utils import log_audit, parse_int
+from app.utils import log_audit, paginate_items, parse_int, sort_items, strip_accents
 from scripts.backup_db import create_sqlite_backup, validate_sqlite_backup_file
 
 USERNAME_RE = re.compile(r"^[a-z0-9_]{4,30}$")
 PHONE_RE = re.compile(r"^0\d{9}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_TEMP_PW_SYMBOLS = "!@#$%*?"
+_SYS_RNG = secrets.SystemRandom()
 
 
 def _is_valid_password(pw: str) -> bool:
     return len(pw) >= 8 and any(c.isalpha() for c in pw) and any(c.isdigit() for c in pw)
+
+
+def _generate_temp_password(length: int = 12) -> str:
+    """Sinh mật khẩu tạm ngẫu nhiên an toàn bằng CSPRNG (đủ chữ hoa, chữ thường, số, ký tự đặc biệt)."""
+    length = max(12, length)
+    chars = [
+        secrets.choice(string.ascii_uppercase),
+        secrets.choice(string.ascii_lowercase),
+        secrets.choice(string.digits),
+        secrets.choice(_TEMP_PW_SYMBOLS),
+    ]
+    alphabet = string.ascii_uppercase + string.ascii_lowercase + string.digits + _TEMP_PW_SYMBOLS
+    chars.extend(secrets.choice(alphabet) for _ in range(length - len(chars)))
+    _SYS_RNG.shuffle(chars)
+    return "".join(chars)
+
+
+def _get_temp_secret_dir() -> str:
+    sdir = current_app.config.get("TEMP_SECRET_DIR") or os.path.join(
+        current_app.config["INSTANCE_DIR"], ".temp_pw_tokens"
+    )
+    os.makedirs(sdir, exist_ok=True)
+    return sdir
+
+
+def _derive_keystream(secret_key: bytes, nonce: bytes, token_hash: str, admin_id: int, length: int) -> bytes:
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        msg = b"enc|" + nonce + b"|" + token_hash.encode("ascii") + b"|" + str(admin_id).encode("ascii") + b"|" + counter.to_bytes(4, "big")
+        out.extend(hmac.new(secret_key, msg, hashlib.sha256).digest())
+        counter += 1
+    return bytes(out[:length])
+
+
+def _compute_envelope_mac(secret_key: bytes, nonce: bytes, expires_at: int, admin_id: int, ciphertext: bytes) -> str:
+    msg = (
+        b"mac|"
+        + nonce
+        + b"|"
+        + str(expires_at).encode("ascii")
+        + b"|"
+        + str(admin_id).encode("ascii")
+        + b"|"
+        + ciphertext
+    )
+    return hmac.new(secret_key, msg, hashlib.sha256).hexdigest()
+
+
+def _cleanup_expired_secret_files(sdir: str, now_ts: float) -> None:
+    try:
+        for fname in os.listdir(sdir):
+            if not fname.endswith(".json"):
+                continue
+            fpath = os.path.join(sdir, fname)
+            try:
+                with open(fpath, "r", encoding="utf-8") as fp:
+                    env = json.load(fp)
+                if float(env.get("expires_at", 0)) < now_ts:
+                    os.unlink(fpath)
+            except Exception:
+                try:
+                    if os.path.getmtime(fpath) < now_ts - 120:
+                        os.unlink(fpath)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
+def _store_one_time_secret(admin_id: int, username: str, temp_password: str) -> str:
+    """Lưu mật khẩu tạm dạng mã hóa Encrypt-then-MAC để hiển thị 1 lần (hỗ trợ đa tiến trình & restart ngắn)."""
+    sdir = _get_temp_secret_dir()
+    now_ts = time.time()
+    _cleanup_expired_secret_files(sdir, now_ts)
+
+    ttl_sec = max(10, int(current_app.config.get("TEMP_PASSWORD_REVEAL_TTL_SECONDS", 60)))
+    expires_at = int(now_ts + ttl_sec)
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    nonce = secrets.token_bytes(16)
+    secret_key = str(current_app.config["SECRET_KEY"]).encode("utf-8")
+
+    payload = json.dumps(
+        {
+            "username": username,
+            "temp_password": temp_password,
+            "ttl_hours": int(current_app.config.get("TEMP_PASSWORD_TTL_HOURS", 24)),
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    keystream = _derive_keystream(secret_key, nonce, token_hash, admin_id, len(payload))
+    ciphertext = bytes(a ^ b for a, b in zip(payload, keystream))
+    mac = _compute_envelope_mac(secret_key, nonce, expires_at, admin_id, ciphertext)
+
+    envelope = {
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "expires_at": expires_at,
+        "ciphertext": base64.b64encode(ciphertext).decode("ascii"),
+        "mac": mac,
+    }
+    final_path = os.path.join(sdir, f"{token_hash}.json")
+    tmp_path = os.path.join(sdir, f".tmp_{token_hash}_{secrets.token_hex(4)}")
+    with open(tmp_path, "w", encoding="utf-8") as fp:
+        json.dump(envelope, fp)
+    try:
+        os.chmod(tmp_path, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp_path, final_path)
+    return token
+
+
+def _pop_one_time_secret(token: str | None, admin_id: int) -> dict | None:
+    """Đọc nguyên tử và hủy ngay mật khẩu tạm (single-use cross-process)."""
+    if not token:
+        return None
+    sdir = _get_temp_secret_dir()
+    now_ts = time.time()
+    _cleanup_expired_secret_files(sdir, now_ts)
+
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    src_path = os.path.join(sdir, f"{token_hash}.json")
+    claimed_path = os.path.join(sdir, f"{token_hash}.{secrets.token_hex(4)}.claimed")
+    try:
+        os.replace(src_path, claimed_path)
+    except OSError:
+        return None
+
+    try:
+        with open(claimed_path, "r", encoding="utf-8") as fp:
+            env = json.load(fp)
+    except Exception:
+        return None
+    finally:
+        try:
+            os.unlink(claimed_path)
+        except OSError:
+            pass
+
+    expires_at = int(env.get("expires_at", 0))
+    if now_ts > expires_at:
+        return None
+
+    try:
+        nonce = base64.b64decode(env["nonce"])
+        ciphertext = base64.b64decode(env["ciphertext"])
+        stored_mac = str(env["mac"])
+    except Exception:
+        return None
+
+    secret_key = str(current_app.config["SECRET_KEY"]).encode("utf-8")
+    expected_mac = _compute_envelope_mac(secret_key, nonce, expires_at, admin_id, ciphertext)
+    if not hmac.compare_digest(stored_mac, expected_mac):
+        return None
+
+    keystream = _derive_keystream(secret_key, nonce, token_hash, admin_id, len(ciphertext))
+    plaintext = bytes(a ^ b for a, b in zip(ciphertext, keystream))
+    try:
+        return json.loads(plaintext.decode("utf-8"))
+    except Exception:
+        return None
+
+
+def _temp_password_reset_at(user: User) -> datetime | None:
+    """Lấy mốc thời gian đặt lại mật khẩu tạm gần nhất từ AuditLog bền vững."""
+    last_log = (
+        AuditLog.query.filter(
+            AuditLog.target_table == "users",
+            AuditLog.target_id == user.id,
+            AuditLog.action == "RESET_PASSWORD",
+        )
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .first()
+    )
+    return last_log.created_at if last_log else None
+
+
+def _is_temp_password_expired(user: User) -> bool:
+    if not user.must_change_password:
+        return False
+    reset_at = _temp_password_reset_at(user)
+    if reset_at is None:
+        return False
+    ttl_hours = max(1, int(current_app.config.get("TEMP_PASSWORD_TTL_HOURS", 24)))
+    return utc_now() > reset_at + timedelta(hours=ttl_hours)
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
@@ -59,6 +254,22 @@ def login():
             db.session.commit()
             return render_template("auth/login.html")
 
+        if user.must_change_password and _is_temp_password_expired(user):
+            ttl_hours = max(1, int(current_app.config.get("TEMP_PASSWORD_TTL_HOURS", 24)))
+            log_audit(
+                user.id,
+                "TEMP_PASSWORD_EXPIRED",
+                "users",
+                user.id,
+                reason=f"Từ chối đăng nhập do mật khẩu tạm quá hạn {ttl_hours} giờ",
+            )
+            db.session.commit()
+            flash(
+                f"Mật khẩu tạm đã hết hạn (quá {ttl_hours} giờ kể từ lúc cấp). Vui lòng liên hệ Trưởng BQT để cấp lại mật khẩu tạm mới.",
+                "danger",
+            )
+            return render_template("auth/login.html")
+
         user.failed_attempts = 0
         user.locked_until = None
         log_audit(user.id, "LOGIN", "users", user.id, new_value=user.role, reason="Đăng nhập hệ thống thành công")
@@ -91,6 +302,10 @@ def profile():
     user = get_current_user()
     if request.method == "POST":
         action = request.form.get("action")
+        if user.must_change_password and action != "change_password":
+            flash("Bạn cần đổi mật khẩu ban đầu trước khi sử dụng các chức năng khác.", "warning")
+            return redirect(url_for("auth.profile"))
+
         if action == "update_info":
             full_name = request.form.get("full_name", "").strip()
             phone = request.form.get("phone", "").strip()
@@ -99,7 +314,7 @@ def profile():
             if not full_name:
                 flash("Họ và tên không được để trống.", "danger")
             elif phone and not PHONE_RE.match(phone):
-                flash("Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0 (VD: 0912345678).", "danger")
+                flash("Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0.", "danger")
             elif email and not EMAIL_RE.match(email):
                 flash("Định dạng email không hợp lệ.", "danger")
             else:
@@ -122,7 +337,9 @@ def profile():
             old_pw = request.form.get("old_password", "")
             new_pw = request.form.get("new_password", "")
             confirm_pw = request.form.get("confirm_password", "")
-            if not user.check_password(old_pw):
+            if not old_pw or not new_pw or not confirm_pw:
+                flash("Vui lòng nhập đầy đủ mật khẩu hiện tại, mật khẩu mới và xác nhận mật khẩu mới.", "danger")
+            elif not user.check_password(old_pw):
                 flash("Mật khẩu hiện tại không đúng.", "danger")
             elif not _is_valid_password(new_pw):
                 flash("Mật khẩu mới phải từ 8 ký tự trở lên và bao gồm cả chữ cái lẫn chữ số.", "danger")
@@ -131,11 +348,20 @@ def profile():
             elif user.check_password(new_pw):
                 flash("Mật khẩu mới không được trùng với mật khẩu hiện tại.", "danger")
             else:
+                was_forced = bool(user.must_change_password)
                 user.set_password(new_pw)
                 user.must_change_password = False
-                log_audit(user.id, "CHANGE_PASSWORD", "users", user.id, reason="Người dùng tự đổi mật khẩu")
+                log_audit(
+                    user.id,
+                    "CHANGE_PASSWORD",
+                    "users",
+                    user.id,
+                    reason="Đổi mật khẩu ban đầu ở lần đăng nhập đầu" if was_forced else "Người dùng tự đổi mật khẩu",
+                )
                 db.session.commit()
                 flash("Đổi mật khẩu thành công.", "success")
+                if was_forced:
+                    return redirect(url_for("dashboard"))
         return redirect(url_for("auth.profile"))
 
     return render_template("auth/profile.html", user=user)
@@ -155,7 +381,17 @@ def users_list():
             role = request.form.get("role", "")
             phone = request.form.get("phone", "").strip()
             email = request.form.get("email", "").strip()
-            temp_pw = request.form.get("temp_password", "BlueMoon@2026")
+            password_mode = request.form.get("password_mode", "default").strip().lower()
+            manual_pw = request.form.get("temp_password", "")
+            confirm_pw = request.form.get("confirm_temp_password", "")
+
+            if password_mode == "manual":
+                temp_pw = manual_pw
+            elif password_mode == "auto":
+                temp_pw = _generate_temp_password()
+            else:
+                password_mode = "default"
+                temp_pw = current_app.config.get("DEFAULT_INITIAL_PASSWORD", "BlueMoon2026")
 
             if not USERNAME_RE.match(username):
                 flash("Tên đăng nhập phải từ 4–30 ký tự (chữ thường a-z, số 0-9 hoặc dấu gạch dưới _).", "danger")
@@ -169,6 +405,8 @@ def users_list():
                 flash("Email không đúng định dạng.", "danger")
             elif not _is_valid_password(temp_pw):
                 flash("Mật khẩu tạm phải từ 8 ký tự trở lên, gồm cả chữ và số.", "danger")
+            elif password_mode == "manual" and temp_pw != confirm_pw:
+                flash("Xác nhận mật khẩu tạm không khớp.", "danger")
             else:
                 new_u = User(
                     username=username,
@@ -181,9 +419,21 @@ def users_list():
                 new_u.set_password(temp_pw)
                 db.session.add(new_u)
                 db.session.flush()
-                log_audit(admin.id, "CREATE_USER", "users", new_u.id, new_value=f"{username} ({role})")
+                log_audit(
+                    admin.id,
+                    "CREATE_USER",
+                    "users",
+                    new_u.id,
+                    new_value=f"{username} ({role})",
+                    reason="Cấp tài khoản mới kèm mật khẩu tạm dùng 1 lần",
+                )
                 db.session.commit()
-                flash(f"Đã cấp tài khoản '{username}' (bắt buộc đổi mật khẩu lần đầu).", "success")
+                if password_mode == "auto":
+                    session["_temp_pw_token"] = _store_one_time_secret(admin.id, username, temp_pw)
+                flash(
+                    f"Đã cấp tài khoản '{username}'. Người dùng bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên.",
+                    "success",
+                )
 
         elif action == "change_role":
             target = db.session.get(User, target_id) if target_id else None
@@ -232,19 +482,98 @@ def users_list():
 
         elif action == "reset_password":
             target = db.session.get(User, target_id) if target_id else None
-            if target:
-                target.set_password("BlueMoon@2026")
+            if not target:
+                flash("Không tìm thấy tài khoản cần đặt lại mật khẩu.", "danger")
+            elif target.id == admin.id:
+                flash("Không thể tự đặt lại mật khẩu tạm tại đây. Vui lòng đổi mật khẩu trong Hồ sơ cá nhân.", "warning")
+            else:
+                reset_mode = request.form.get("reset_mode", "auto").strip().lower()
+                if reset_mode == "manual":
+                    temp_pw = request.form.get("temp_password", "")
+                    confirm_pw = request.form.get("confirm_temp_password", "")
+                    if not _is_valid_password(temp_pw):
+                        flash("Mật khẩu tạm phải từ 8 ký tự trở lên, gồm cả chữ và số.", "danger")
+                        return redirect(url_for("auth.users_list"))
+                    if temp_pw != confirm_pw:
+                        flash("Xác nhận mật khẩu tạm không khớp.", "danger")
+                        return redirect(url_for("auth.users_list"))
+                else:
+                    reset_mode = "auto"
+                    temp_pw = _generate_temp_password()
+
+                target.set_password(temp_pw)
                 target.must_change_password = True
                 target.failed_attempts = 0
                 target.locked_until = None
-                log_audit(admin.id, "RESET_PASSWORD", "users", target.id, reason="Đặt lại mật khẩu tạm")
+                log_audit(
+                    admin.id,
+                    "RESET_PASSWORD",
+                    "users",
+                    target.id,
+                    reason="Đặt lại mật khẩu tạm (yêu cầu đổi ở lần đăng nhập kế tiếp)",
+                )
                 db.session.commit()
-                flash(f"Đã đặt lại mật khẩu tạm (BlueMoon@2026) cho '{target.username}'.", "success")
+                if reset_mode == "auto":
+                    session["_temp_pw_token"] = _store_one_time_secret(admin.id, target.username, temp_pw)
+                flash(
+                    f"Đã đặt lại mật khẩu tạm cho '{target.username}'. Mật khẩu cũ đã bị vô hiệu.",
+                    "success",
+                )
 
         return redirect(url_for("auth.users_list"))
 
-    users = User.query.order_by(User.created_at.asc()).all()
-    return render_template("auth/users.html", users=users, role_labels=ROLE_LABELS)
+    one_time_secret = _pop_one_time_secret(session.pop("_temp_pw_token", None), admin.id)
+
+    q = request.args.get("q", "").strip()
+    role_filter = request.args.get("role", "").strip().upper()
+    sort_key = request.args.get("sort", "created").strip()
+    sort_dir = request.args.get("dir", "asc").strip()
+    page = parse_int(request.args.get("page"), 1) or 1
+
+    all_users = User.query.order_by(User.created_at.asc()).all()
+    if role_filter in ROLE_LABELS:
+        all_users = [u for u in all_users if u.role == role_filter]
+    if q:
+        q_clean = strip_accents(q)
+        all_users = [
+            u
+            for u in all_users
+            if q_clean in u.username.lower()
+            or q_clean in strip_accents(u.full_name)
+            or q_clean in (u.phone or "")
+            or q_clean in (u.email or "").lower()
+        ]
+
+    sorted_users, active_sort, active_dir = sort_items(
+        all_users,
+        sort_key,
+        sort_dir,
+        {
+            "created": lambda u: u.created_at,
+            "username": lambda u: u.username.lower(),
+            "full_name": lambda u: strip_accents(u.full_name),
+            "role": lambda u: u.role,
+            "status": lambda u: (0 if u.is_locked else (1 if u.is_active else 2), u.username),
+        },
+        default_sort="created",
+        default_dir="asc",
+    )
+    pagination = paginate_items(sorted_users, page=page, per_page=15)
+    expired_user_ids = {u.id for u in pagination["items"] if _is_temp_password_expired(u)}
+
+    return render_template(
+        "auth/users.html",
+        users=pagination["items"],
+        pagination=pagination,
+        role_labels=ROLE_LABELS,
+        one_time_secret=one_time_secret,
+        expired_user_ids=expired_user_ids,
+        temp_pw_ttl_hours=int(current_app.config.get("TEMP_PASSWORD_TTL_HOURS", 24)),
+        q=q,
+        role_filter=role_filter,
+        sort_key=active_sort,
+        sort_dir=active_dir,
+    )
 
 
 # ==============================================================================
@@ -260,7 +589,7 @@ def _get_backup_dir() -> str:
 def _get_db_file_path() -> str:
     uri = current_app.config["SQLALCHEMY_DATABASE_URI"]
     if uri.startswith("sqlite:///"):
-        return uri.replace("sqlite:///", "", 1)
+        return os.path.normpath(uri.replace("sqlite:///", "", 1))
     return current_app.config["DEFAULT_DB_PATH"]
 
 
