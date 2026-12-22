@@ -255,3 +255,58 @@ def build_excel_bytes(title: str, headers: list[str], rows: list[list]) -> io.By
     wb.save(stream)
     stream.seek(0)
     return stream
+
+
+def sort_items(
+    items: list,
+    sort_key: str,
+    direction: str,
+    key_map: dict,
+    default_sort: str = "",
+    default_dir: str = "asc",
+) -> tuple[list, str, str]:
+    """Sắp xếp danh sách an toàn theo cột cho phép; trả về (items_sorted, active_sort, active_dir)."""
+    active_sort = sort_key if sort_key in key_map else default_sort
+    active_dir = "desc" if str(direction or default_dir).lower() == "desc" else "asc"
+    if not active_sort or active_sort not in key_map:
+        return list(items), "", active_dir
+    sorted_list = sorted(items, key=key_map[active_sort], reverse=(active_dir == "desc"))
+    return sorted_list, active_sort, active_dir
+
+
+def paginate_items(items: list, page: int | None = 1, per_page: int = 15) -> dict:
+    """Phân trang danh sách trong bộ nhớ với chuẩn hóa trang an toàn."""
+    per_page = max(1, min(int(per_page or 15), 100))
+    total = len(items)
+    total_pages = max(1, math.ceil(total / per_page))
+    current_page = max(1, min(int(page or 1), total_pages))
+    start = (current_page - 1) * per_page
+    end = start + per_page
+    page_items = items[start:end]
+
+    # Tạo danh sách số trang hiển thị gọn (tối đa 7 nút kèm dấu None cho '...')
+    if total_pages <= 7:
+        pages = list(range(1, total_pages + 1))
+    else:
+        pages = [1]
+        left = max(2, current_page - 1)
+        right = min(total_pages - 1, current_page + 1)
+        if left > 2:
+            pages.append(None)
+        pages.extend(range(left, right + 1))
+        if right < total_pages - 1:
+            pages.append(None)
+        pages.append(total_pages)
+
+    return {
+        "items": page_items,
+        "page": current_page,
+        "per_page": per_page,
+        "total": total,
+        "total_pages": total_pages,
+        "has_prev": current_page > 1,
+        "has_next": current_page < total_pages,
+        "start_idx": start + 1 if total > 0 else 0,
+        "end_idx": min(end, total),
+        "pages": pages,
+    }

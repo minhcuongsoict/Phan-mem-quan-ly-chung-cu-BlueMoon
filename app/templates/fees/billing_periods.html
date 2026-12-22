@@ -1,59 +1,61 @@
 {% extends "base.html" %}
-{% block title %}Kỳ thu tháng & Thông báo phí — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state, pagination_bar, sort_th %}
+{% block title %}Kỳ thu &amp; Thông báo — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+<div class="bm-page-header">
   <div>
-    <h1 class="bm-page-title">Phát hành Kỳ thu tháng & Thông báo phí (SCR-07)</h1>
-    <div class="bm-page-subtitle">Tự động tính phí m²/cố định + phí gửi xe (70k/1,2tr snapshot) + gộp hóa đơn Điện/Nước/Internet vào bảng kê hộ</div>
+    <h1 class="bm-page-title">Kỳ thu &amp; Thông báo</h1>
+    <div class="bm-page-subtitle">Tự động tính phí căn hộ, phí gửi xe và gộp hóa đơn tiện ích theo từng kỳ</div>
   </div>
   {% if can_edit_fees %}
-  <div class="d-flex gap-2">
+  <div class="d-flex flex-wrap gap-2">
     <a href="{{ url_for('fees.utilities') }}" class="bm-pill-btn bm-pill-purple">
-      <i class="bi bi-lightning-charge"></i> Nhập HĐ Điện/Nước/Internet
+      <i class="bi bi-lightning-charge"></i> Điện · Nước · Internet
     </a>
     <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addPeriodModal">
-      <i class="bi bi-plus-lg"></i> Phát hành kỳ thu mới
+      <i class="bi bi-plus-lg"></i> Phát hành kỳ thu
     </button>
   </div>
   {% else %}
-  <span class="bm-badge bm-badge-blue">Chế độ giám sát (Chỉ đọc)</span>
+  <span class="bm-badge bm-badge-blue">Chỉ xem</span>
   {% endif %}
 </div>
 
+{% set extra = {'sort': sort_key, 'dir': sort_dir} %}
 <div class="bm-table-wrap">
   <div class="table-responsive">
     <table class="table bm-table">
       <thead>
         <tr>
-          <th>Kỳ thu</th>
-          <th>Hạn nộp</th>
+          {{ sort_th('Kỳ thu', 'period', sort_key, sort_dir, 'fees.billing_periods', extra) }}
+          {{ sort_th('Hạn nộp', 'due_date', sort_key, sort_dir, 'fees.billing_periods', extra) }}
           <th>Số hộ / Dòng phí</th>
           <th class="text-end">Phí căn hộ</th>
           <th class="text-end">Phí gửi xe</th>
-          <th class="text-end">Điện/Nước/Net</th>
-          <th class="text-end">Tổng phải thu</th>
-          <th class="text-end">Đã thu / Còn nợ</th>
-          <th class="text-end">Biểu mẫu & Báo cáo</th>
+          <th class="text-end">Điện · Nước · Net</th>
+          {{ sort_th('Tổng phải thu', 'total_due', sort_key, sort_dir, 'fees.billing_periods', extra, 'text-end') }}
+          {{ sort_th('Đã thu / Còn nợ', 'remaining', sort_key, sort_dir, 'fees.billing_periods', extra, 'text-end') }}
+          <th class="text-end">Thao tác</th>
         </tr>
       </thead>
       <tbody>
         {% for row in period_stats %}
         <tr>
-          <td class="fw-bold">{{ row.period.period_month|period_vn }}</td>
-          <td>{{ row.period.due_date|date_vn }}</td>
-          <td>{{ row.apt_count }} hộ ({{ row.invoice_count }} dòng)</td>
-          <td class="text-end">{{ row.standard_due|vnd }}</td>
-          <td class="text-end">{{ row.parking_due|vnd }}</td>
-          <td class="text-end">{{ row.utility_due|vnd }}</td>
-          <td class="text-end fw-bold">{{ row.total_due|vnd }}</td>
-          <td class="text-end">
+          <td class="fw-bold text-nowrap">{{ row.period.period_month|period_vn }}</td>
+          <td class="text-nowrap">{{ row.period.due_date|date_vn }}</td>
+          <td class="text-nowrap">{{ row.apt_count }} hộ ({{ row.invoice_count }} dòng)</td>
+          <td class="text-end text-nowrap">{{ row.standard_due|vnd }}</td>
+          <td class="text-end text-nowrap">{{ row.parking_due|vnd }}</td>
+          <td class="text-end text-nowrap">{{ row.utility_due|vnd }}</td>
+          <td class="text-end fw-bold text-nowrap">{{ row.total_due|vnd }}</td>
+          <td class="text-end text-nowrap">
             <div class="text-success fw-semibold">{{ row.total_paid|vnd }}</div>
             <div class="small text-danger">Nợ: {{ row.remaining|vnd }}</div>
           </td>
           <td class="text-end text-nowrap">
             <a href="{{ url_for('fees.fee_notices', period_id=row.period.id) }}" class="bm-pill-btn bm-pill-mint py-1 px-2 me-1">
-              <i class="bi bi-printer"></i> Thông báo phí (Mẫu 01)
+              <i class="bi bi-printer"></i> Thông báo phí
             </a>
             <a href="{{ url_for('reports.index', period=row.period.period_month) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
               <i class="bi bi-bar-chart"></i> Báo cáo
@@ -61,35 +63,40 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="9" class="text-center text-muted py-4">Chưa có kỳ thu nào.</td></tr>
+        <tr>
+          <td colspan="9" class="p-0">
+            {{ empty_state('bi-calendar3', 'Chưa có kỳ thu nào', 'Phát hành kỳ thu hằng tháng để hệ thống tự động tính phí và tạo thông báo phí cho các căn hộ.', 'Phát hành kỳ thu' if can_edit_fees else '', '', '#addPeriodModal' if can_edit_fees else '') }}
+          </td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {{ pagination_bar(pagination, 'fees.billing_periods', 'page', extra) }}
 </div>
 
 {% if can_edit_fees %}
-<div class="modal fade" id="addPeriodModal" tabindex="-1">
-  <div class="modal-dialog">
+<div class="modal fade" id="addPeriodModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
     <form method="post" class="modal-content">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="modal-header">
-        <h5 class="modal-title fw-bold">Tính phí hằng tháng tự động (UC-10)</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <h5 class="modal-title fw-bold">Phát hành kỳ thu mới</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
       </div>
       <div class="modal-body">
         <div class="mb-3">
-          <label class="form-label fw-medium">Tháng/Năm phát hành (YYYY-MM)</label>
+          <label class="form-label fw-medium">Tháng / Năm phát hành</label>
           <input type="month" name="period_month" class="form-control" required>
         </div>
         <div class="mb-0">
-          <label class="form-label fw-medium">Hạn nộp phí (mặc định ngày cuối tháng)</label>
+          <label class="form-label fw-medium">Hạn nộp phí</label>
           <input type="date" name="due_date" class="form-control" required>
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
-        <button type="submit" class="btn btn-bm-primary">Tính phí & Đóng băng công nợ</button>
+        <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
+        <button type="submit" class="btn btn-bm-primary" data-bm-loading-text="Đang tính phí...">Tính phí &amp; Phát hành</button>
       </div>
     </form>
   </div>

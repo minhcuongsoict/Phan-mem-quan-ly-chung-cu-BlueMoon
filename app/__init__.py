@@ -1,6 +1,7 @@
 """Khởi tạo ứng dụng Flask BlueMoon v2.0 (tích hợp CSRFProtect & Flask-Migrate)."""
 
 from datetime import date
+import tempfile
 from flask import Flask, jsonify, render_template
 from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFError, CSRFProtect
@@ -46,6 +47,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config.from_object(Config)
     if test_config:
         app.config.update(test_config)
+    if app.config.get("TESTING") and (not test_config or "TEMP_SECRET_DIR" not in test_config):
+        app.config["TEMP_SECRET_DIR"] = tempfile.mkdtemp(prefix="bluemoon_test_secrets_")
 
     db.init_app(app)
     csrf.init_app(app)
@@ -94,10 +97,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         latest_period = BillingPeriod.query.order_by(BillingPeriod.period_month.desc()).first()
         period_due = 0
         period_paid = 0
+        period_rate = 0
         if latest_period:
             p_invs = Invoice.query.filter_by(billing_period_id=latest_period.id).all()
             period_due = sum(i.amount_due for i in p_invs)
             period_paid = sum(i.amount_paid for i in p_invs)
+            period_rate = round(period_paid * 100 / period_due, 1) if period_due > 0 else 0
 
         expiring_temps = [
             tr for tr in TempResidence.query.filter_by(status=STATUS_ACTIVE).all() if tr.is_expiring_soon
@@ -118,6 +123,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             latest_period=latest_period,
             period_due=period_due,
             period_paid=period_paid,
+            period_rate=period_rate,
             expiring_temps=expiring_temps,
             recent_payments=recent_payments,
             active_campaigns=active_campaigns,

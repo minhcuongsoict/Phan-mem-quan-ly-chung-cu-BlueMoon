@@ -1,31 +1,34 @@
 {% extends "base.html" %}
-{% block title %}Căn hộ {{ apt.code }} — Nhân khẩu & Chuyển nhượng{% endblock %}
+{% from "macros.html" import empty_state %}
+{% block title %}Căn hộ {{ apt.code }} — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+<div class="bm-page-header">
   <div>
     <a href="{{ url_for('residents.apartments') }}" class="small text-decoration-none text-muted"><i class="bi bi-arrow-left"></i> Quay lại danh sách căn hộ</a>
-    <h1 class="bm-page-title mt-1">Căn hộ {{ apt.code }} — {{ apt.unit_type|status_label }} (SCR-05)</h1>
-    <div class="bm-page-subtitle">Tầng {{ apt.floor }} · {{ apt.area_m2 }} m² · Chủ hộ hiện tại: <strong>{{ apt.current_owner_name or 'Chưa có' }}</strong> ({{ apt.phone or '—' }})</div>
+    <h1 class="bm-page-title mt-1">Căn hộ {{ apt.code }} — {{ apt.unit_type|status_label }}</h1>
+    <div class="bm-page-subtitle">Tầng {{ apt.floor }} · {{ apt.area_m2 }} m² · Chủ hộ: <strong>{{ apt.current_owner_name or 'Chưa có' }}</strong> ({{ apt.phone or '—' }})</div>
   </div>
   {% if can_manage %}
-  <div class="d-flex gap-2">
+  <div class="d-flex flex-wrap gap-2">
     <button class="bm-pill-btn bm-pill-purple" data-bs-toggle="modal" data-bs-target="#transferModal">
-      <i class="bi bi-arrow-left-right"></i> Chuyển nhượng căn hộ
+      <i class="bi bi-arrow-left-right"></i> Chuyển nhượng
     </button>
     <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addResidentModal">
-      <i class="bi bi-person-plus"></i> Thêm nhân khẩu / Mới sinh
+      <i class="bi bi-person-plus"></i> Thêm nhân khẩu
     </button>
   </div>
   {% else %}
-  <span class="bm-badge bm-badge-blue">Chế độ giám sát (Chỉ đọc)</span>
+  <span class="bm-badge bm-badge-blue">Chỉ xem</span>
   {% endif %}
 </div>
 
 {% if apt.total_debt > 0 %}
-<div class="alert alert-warning border mb-4">
-  <i class="bi bi-exclamation-triangle me-2"></i>
-  <strong>Cảnh báo công nợ:</strong> Căn hộ hiện còn nợ phí bắt buộc <strong>{{ apt.total_debt|vnd }}</strong>. Vui lòng đối chiếu thanh toán trước khi chuyển nhượng.
+<div class="alert alert-warning border mb-4 d-flex align-items-center gap-2">
+  <i class="bi bi-exclamation-triangle fs-5"></i>
+  <div>
+    <strong>Cảnh báo công nợ:</strong> Căn hộ hiện còn nợ phí bắt buộc <strong>{{ apt.total_debt|vnd }}</strong>. Vui lòng đối chiếu thanh toán trước khi chuyển nhượng.
+  </div>
 </div>
 {% endif %}
 
@@ -63,7 +66,7 @@
             </span>
           </td>
           {% if can_manage %}
-          <td class="text-end">
+          <td class="text-end text-nowrap">
             <button class="bm-pill-btn bm-pill-blue py-1 px-2" data-bs-toggle="modal" data-bs-target="#editResModal{{ r.id }}">Sửa</button>
             {% if r.status not in ('MOVED_OUT', 'DECEASED') %}
             <button class="bm-pill-btn bm-pill-amber py-1 px-2" data-bs-toggle="modal" data-bs-target="#changeModal{{ r.id }}">
@@ -71,15 +74,15 @@
             </button>
             {% endif %}
 
-            <div class="modal fade text-start" id="editResModal{{ r.id }}" tabindex="-1">
-              <div class="modal-dialog">
+            <div class="modal fade text-start" id="editResModal{{ r.id }}" tabindex="-1" aria-hidden="true">
+              <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                 <form method="post" class="modal-content">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="action" value="edit_resident">
                   <input type="hidden" name="resident_id" value="{{ r.id }}">
                   <div class="modal-header">
                     <h5 class="modal-title fw-bold">Sửa thông tin: {{ r.full_name }}</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                   </div>
                   <div class="modal-body">
                     <div class="mb-3">
@@ -87,11 +90,11 @@
                       <input type="text" name="full_name" class="form-control" value="{{ r.full_name }}" required>
                     </div>
                     <div class="row g-2 mb-3">
-                      <div class="col-6">
+                      <div class="col-12 col-sm-6">
                         <label class="form-label fw-medium">Ngày sinh</label>
                         <input type="date" name="dob" class="form-control" value="{{ r.dob.isoformat() }}" required>
                       </div>
-                      <div class="col-6">
+                      <div class="col-12 col-sm-6">
                         <label class="form-label fw-medium">Giới tính</label>
                         <select name="gender" class="form-select">
                           <option value="Nam" {{ 'selected' if r.gender == 'Nam' else '' }}>Nam</option>
@@ -100,11 +103,11 @@
                       </div>
                     </div>
                     <div class="row g-2 mb-3">
-                      <div class="col-6">
+                      <div class="col-12 col-sm-6">
                         <label class="form-label fw-medium">CCCD (12 số)</label>
                         <input type="text" name="cccd" maxlength="12" class="form-control" value="{{ r.cccd or '' }}">
                       </div>
-                      <div class="col-6">
+                      <div class="col-12 col-sm-6">
                         <label class="form-label fw-medium">Quan hệ</label>
                         <input type="text" name="relationship" class="form-control" value="{{ r.relationship }}" {{ 'readonly' if r.is_owner else '' }}>
                       </div>
@@ -115,23 +118,23 @@
                     </div>
                   </div>
                   <div class="modal-footer">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
-                    <button type="submit" class="btn btn-bm-primary">Lưu</button>
+                    <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-bm-primary">Lưu thay đổi</button>
                   </div>
                 </form>
               </div>
             </div>
 
             {% if r.status not in ('MOVED_OUT', 'DECEASED') %}
-            <div class="modal fade text-start" id="changeModal{{ r.id }}" tabindex="-1">
-              <div class="modal-dialog">
+            <div class="modal fade text-start" id="changeModal{{ r.id }}" tabindex="-1" aria-hidden="true">
+              <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                 <form method="post" class="modal-content">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="action" value="residence_change">
                   <input type="hidden" name="resident_id" value="{{ r.id }}">
                   <div class="modal-header">
                     <h5 class="modal-title fw-bold">Ghi nhận biến động: {{ r.full_name }}</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                   </div>
                   <div class="modal-body">
                     <div class="mb-3">
@@ -148,8 +151,8 @@
                     {% if r.is_owner %}
                       {% set candidates = active_members|rejectattr('id', 'equalto', r.id)|list %}
                       {% if candidates %}
-                      <div class="mb-3 p-2 border border-warning rounded bg-light">
-                        <label class="form-label fw-semibold text-danger">Bắt buộc chọn Chủ hộ mới thay thế (US-09 AC4)</label>
+                      <div class="mb-3 p-3 border border-warning rounded-3 bg-light">
+                        <label class="form-label fw-semibold text-danger">Bắt buộc chọn Chủ hộ mới thay thế</label>
                         <select name="new_owner_resident_id" class="form-select" required>
                           <option value="">-- Chọn thành viên làm Chủ hộ mới --</option>
                           {% for cand in candidates %}
@@ -165,7 +168,7 @@
                     </div>
                   </div>
                   <div class="modal-footer">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+                    <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
                     <button type="submit" class="btn btn-bm-primary">Xác nhận biến động</button>
                   </div>
                 </form>
@@ -176,7 +179,11 @@
           {% endif %}
         </tr>
         {% else %}
-        <tr><td colspan="8" class="text-center text-muted py-4">Chưa có nhân khẩu nào.</td></tr>
+        <tr>
+          <td colspan="{{ 8 if can_manage else 7 }}" class="p-0">
+            {{ empty_state('bi-people', 'Chưa có nhân khẩu nào', 'Thêm thành viên hộ gia đình khi căn hộ có cư dân sinh sống.', 'Thêm nhân khẩu' if can_manage else '', '', '#addResidentModal' if can_manage else '') }}
+          </td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>
@@ -184,7 +191,7 @@
 </div>
 
 <div class="row g-4">
-  <div class="col-lg-6">
+  <div class="col-12 col-lg-6">
     <div class="bm-card h-100">
       <h5 class="fw-bold mb-3">2. Lịch sử biến động nhân khẩu</h5>
       <div class="table-responsive">
@@ -206,7 +213,11 @@
               <td class="text-muted">{{ cl.note }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="4" class="text-center text-muted py-3">Chưa có biến động.</td></tr>
+            <tr>
+              <td colspan="4" class="p-0">
+                {{ empty_state('bi-clock-history', 'Chưa có biến động', 'Lịch sử chuyển đến, chuyển đi và mới sinh sẽ được ghi nhận tại đây.') }}
+              </td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>
@@ -214,16 +225,16 @@
     </div>
   </div>
 
-  <div class="col-lg-6" id="transfer">
+  <div class="col-12 col-lg-6" id="transfer">
     <div class="bm-card h-100">
-      <h5 class="fw-bold mb-3">3. Lịch sử chủ sở hữu căn hộ</h5>
+      <h5 class="fw-bold mb-3">3. Lịch sử chủ sở hữu</h5>
       <div class="table-responsive">
         <table class="table bm-table">
           <thead>
             <tr>
               <th>Chủ hộ</th>
               <th>SĐT</th>
-              <th>Từ ngày → Đến ngày</th>
+              <th>Thời gian</th>
               <th>Ghi chú</th>
             </tr>
           </thead>
@@ -236,7 +247,11 @@
               <td class="text-muted">{{ h.note }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="4" class="text-center text-muted py-3">Chưa có lịch sử.</td></tr>
+            <tr>
+              <td colspan="4" class="p-0">
+                {{ empty_state('bi-arrow-left-right', 'Chưa có lịch sử chủ sở hữu', 'Thông tin bàn giao và chuyển nhượng sẽ xuất hiện tại đây.') }}
+              </td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>
@@ -246,10 +261,10 @@
 </div>
 
 <div class="bm-card mt-4">
-  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
-    <h5 class="fw-bold mb-0">4. Phương tiện gửi xe đăng ký của hộ ({{ vehicles|length }})</h5>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h5 class="fw-bold mb-0">4. Phương tiện gửi xe của hộ ({{ vehicles|length }})</h5>
     <a href="{{ url_for('residents.vehicles', apt_id=apt.id) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
-      <i class="bi bi-car-front"></i> {{ 'Quản lý phương tiện hộ này' if can_manage else 'Xem danh sách phương tiện' }}
+      <i class="bi bi-car-front"></i> {{ 'Quản lý phương tiện' if can_manage else 'Xem danh sách phương tiện' }}
     </a>
   </div>
   <div class="table-responsive">
@@ -283,7 +298,11 @@
           <td class="small text-muted">{{ v.note or '—' }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="6" class="text-center text-muted py-3">Hộ chưa đăng ký phương tiện gửi xe.</td></tr>
+        <tr>
+          <td colspan="6" class="p-0">
+            {{ empty_state('bi-car-front', 'Hộ chưa đăng ký phương tiện gửi xe', 'Đăng ký xe máy hoặc ô tô tại mục Phương tiện gửi xe.', 'Đi tới Phương tiện gửi xe', url_for('residents.vehicles', apt_id=apt.id)) }}
+          </td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>
@@ -291,14 +310,14 @@
 </div>
 
 {% if can_manage %}
-<div class="modal fade" id="transferModal" tabindex="-1">
-  <div class="modal-dialog">
+<div class="modal fade" id="transferModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form method="post" class="modal-content">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="transfer">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Chuyển nhượng căn hộ {{ apt.code }}</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
       </div>
       <div class="modal-body">
         {% if apt.total_debt > 0 %}
@@ -311,11 +330,11 @@
           <input type="text" name="new_owner_name" class="form-control" required>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">CCCD chủ mới (12 số)</label>
             <input type="text" name="new_owner_cccd" maxlength="12" class="form-control">
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Số điện thoại</label>
             <input type="text" name="new_phone" class="form-control" required>
           </div>
@@ -330,32 +349,32 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
         <button type="submit" class="btn btn-bm-primary">Xác nhận chuyển nhượng</button>
       </div>
     </form>
   </div>
 </div>
 
-<div class="modal fade" id="addResidentModal" tabindex="-1">
-  <div class="modal-dialog">
+<div class="modal fade" id="addResidentModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form method="post" class="modal-content">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="add_resident">
       <div class="modal-header">
         <h5 class="modal-title fw-bold">Thêm nhân khẩu vào căn {{ apt.code }}</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
       </div>
       <div class="modal-body">
         <div class="row g-2 mb-3">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Hình thức tăng nhân khẩu</label>
             <select name="change_type" class="form-select">
               <option value="Chuyển đến">Chuyển đến</option>
               <option value="Mới sinh">Mới sinh</option>
             </select>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Ngày hiệu lực</label>
             <input type="date" name="effective_date" max="{{ today_iso }}" value="{{ today_iso }}" class="form-control" required>
           </div>
@@ -365,11 +384,11 @@
           <input type="text" name="full_name" class="form-control" required>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Ngày sinh</label>
             <input type="date" name="dob" max="{{ today_iso }}" class="form-control" required>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Giới tính</label>
             <select name="gender" class="form-select">
               <option value="Nam">Nam</option>
@@ -378,21 +397,21 @@
           </div>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
-            <label class="form-label fw-medium">CCCD (12 số, trống nếu &lt;14t)</label>
+          <div class="col-12 col-sm-6">
+            <label class="form-label fw-medium">CCCD (12 số, trống nếu &lt;14 tuổi)</label>
             <input type="text" name="cccd" maxlength="12" class="form-control">
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Quan hệ với chủ hộ</label>
             <input type="text" name="relationship" class="form-control" value="Thành viên" placeholder="Chủ hộ / Vợ / Con..." required>
           </div>
         </div>
         <div class="row g-2 mb-2">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Nghề nghiệp</label>
             <input type="text" name="occupation" class="form-control">
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Trạng thái cư trú</label>
             <select name="status" class="form-select">
               <option value="PERMANENT">Thường trú</option>
@@ -403,12 +422,12 @@
         <div class="form-check mt-2">
           <input class="form-check-input" type="checkbox" name="replace_owner" value="1" id="chkReplaceOwner">
           <label class="form-check-label small text-muted" for="chkReplaceOwner">
-            Nếu chọn là <strong>Chủ hộ</strong>, cho phép thay thế chủ hộ cũ sang Thành viên (đảm bảo đúng 1 chủ hộ).
+            Nếu chọn là <strong>Chủ hộ</strong>, cho phép chuyển chủ hộ cũ sang Thành viên.
           </label>
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
         <button type="submit" class="btn btn-bm-primary">Lưu nhân khẩu</button>
       </div>
     </form>

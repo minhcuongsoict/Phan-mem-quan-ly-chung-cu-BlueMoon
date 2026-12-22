@@ -1,26 +1,28 @@
 {% extends "base.html" %}
-{% block title %}Khoản thu & Lịch sử Đơn giá — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state %}
+{% block title %}Khoản thu &amp; Đơn giá — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+<div class="bm-page-header">
   <div>
-    <h1 class="bm-page-title">Danh mục Khoản thu & Lịch sử Đơn giá (SCR-06)</h1>
-    <div class="bm-page-subtitle">Đơn giá mới chỉ được áp dụng từ kỳ chưa tạo · Khoản thu đã phát sinh giao dịch chỉ được Đóng</div>
+    <h1 class="bm-page-title">Khoản thu &amp; Đơn giá</h1>
+    <div class="bm-page-subtitle">Đơn giá mới áp dụng từ kỳ chưa phát hành · Khoản thu đã dùng chỉ được đóng</div>
   </div>
   {% if can_edit_fees %}
   <button class="btn btn-bm-primary" data-bs-toggle="modal" data-bs-target="#addFeeModal">
-    <i class="bi bi-plus-lg"></i> Tạo khoản thu mới
+    <i class="bi bi-plus-lg"></i> Tạo khoản thu
   </button>
   {% else %}
-  <span class="bm-badge bm-badge-blue">Chế độ giám sát (Chỉ đọc)</span>
+  <span class="bm-badge bm-badge-blue">Chỉ xem</span>
   {% endif %}
 </div>
 
-<div class="row row-cols-1 row-cols-lg-3 g-3">
+{% if fee_types %}
+<div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
   {% for ft in fee_types %}
   <div class="col">
     <div class="bm-card h-100 d-flex flex-column">
-      <div class="d-flex justify-content-between align-items-start mb-1">
+      <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
         <div class="bm-card-title">{{ ft.name }}</div>
         <span class="bm-badge {{ 'bm-badge-green' if ft.status == 'ACTIVE' else 'bm-badge-gray' }}">
           {{ ft.status|status_label }}
@@ -37,12 +39,12 @@
             <span class="text-muted">Đơn giá áp dụng chung:</span>
             <strong class="text-primary">{{ latest_prices[ft.id]['ALL']|vnd }} / xe / tháng</strong>
           </div>
-          <div class="small text-muted mt-1">Tự động nhân theo số xe còn hiệu lực trong kỳ và đóng băng snapshot khi phát hành.</div>
+          <div class="small text-muted mt-1">Tự động nhân theo số xe đang sử dụng trong kỳ và lưu cố định khi phát hành.</div>
         </div>
         {% elif ft.calc_method == 'UTILITY_BILL' %}
         <div class="border rounded-3 p-3 mb-3 bg-light small text-muted">
-          Thu hộ theo số tiền thực tế trên thông báo nhà cung cấp. Quản lý chi tiết tại mục
-          <a href="{{ url_for('fees.utilities') }}" class="fw-semibold text-decoration-none">Hóa đơn Điện · Nước · Internet</a>.
+          Thu hộ theo số tiền thực tế từ nhà cung cấp. Quản lý chi tiết tại mục
+          <a href="{{ url_for('fees.utilities') }}" class="fw-semibold text-decoration-none">Điện · Nước · Internet</a>.
         </div>
         {% else %}
         <div class="border rounded-3 p-3 mb-3 bg-light">
@@ -80,7 +82,7 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="close_type">
             <input type="hidden" name="fee_type_id" value="{{ ft.id }}">
-            <button class="bm-pill-btn bm-pill-amber w-100">
+            <button type="submit" class="bm-pill-btn bm-pill-amber w-100">
               {{ 'Đóng khoản thu' if ft.status == 'ACTIVE' else 'Mở lại khoản thu' }}
             </button>
           </form>
@@ -89,7 +91,13 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="delete_type">
             <input type="hidden" name="fee_type_id" value="{{ ft.id }}">
-            <button class="btn btn-outline-danger btn-sm h-100 px-3" onclick="return confirm('Xóa khoản thu chưa phát sinh giao dịch này?')" title="Xóa khoản chưa dùng">
+            <button type="submit"
+                    class="bm-pill-btn bm-pill-red px-3"
+                    data-bm-confirm="Xác nhận xóa khoản thu '{{ ft.name }}' chưa phát sinh giao dịch?"
+                    data-bm-confirm-title="Xóa khoản thu"
+                    data-bm-confirm-variant="danger"
+                    title="Xóa khoản chưa dùng"
+                    aria-label="Xóa khoản thu {{ ft.name }}">
               <i class="bi bi-trash"></i>
             </button>
           </form>
@@ -102,21 +110,21 @@
 
   {% if ft.is_mandatory and ft.calc_method != 'UTILITY_BILL' %}
   {% if can_edit_fees %}
-  <div class="modal fade" id="priceModal{{ ft.id }}" tabindex="-1">
-    <div class="modal-dialog">
+  <div class="modal fade" id="priceModal{{ ft.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
       <form method="post" class="modal-content">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="update_price">
         <input type="hidden" name="fee_type_id" value="{{ ft.id }}">
         <div class="modal-header">
           <h5 class="modal-title fw-bold">Cập nhật đơn giá: {{ ft.name }}</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
         </div>
         <div class="modal-body">
           {% if ft.calc_method == 'PER_VEHICLE' %}
           <input type="hidden" name="unit_type" value="ALL">
           <div class="alert alert-light border small py-2 mb-3">
-            Đơn giá gửi xe áp dụng thống nhất toàn tòa nhà và chỉ có hiệu lực từ kỳ chưa phát hành (không làm thay đổi các kỳ cũ).
+            Đơn giá gửi xe áp dụng thống nhất toàn tòa nhà và chỉ có hiệu lực từ kỳ chưa phát hành.
           </div>
           {% else %}
           <div class="mb-3">
@@ -134,7 +142,7 @@
             <input type="number" name="unit_price" class="form-control" min="1" required>
           </div>
           <div class="mb-3">
-            <label class="form-label fw-medium">Kỳ bắt đầu hiệu lực (chỉ chọn kỳ chưa phát hành)</label>
+            <label class="form-label fw-medium">Kỳ bắt đầu hiệu lực (kỳ chưa phát hành)</label>
             <input type="month" name="effective_month" class="form-control" value="{{ next_month_hint }}" required>
           </div>
           <div class="mb-0">
@@ -143,7 +151,7 @@
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+          <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
           <button type="submit" class="btn btn-bm-primary">Lưu đơn giá mới</button>
         </div>
       </form>
@@ -151,12 +159,12 @@
   </div>
   {% endif %}
 
-  <div class="modal fade" id="histModal{{ ft.id }}" tabindex="-1">
-    <div class="modal-dialog modal-lg">
+  <div class="modal fade" id="histModal{{ ft.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content">
         <div class="modal-header">
           <h5 class="modal-title fw-bold">Lịch sử đơn giá: {{ ft.name }}</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
         </div>
         <div class="modal-body">
           <div class="table-responsive">
@@ -181,6 +189,12 @@
                   <td class="text-muted">{{ hp.created_at|datetime_vn }}</td>
                   <td class="text-muted">{{ hp.note or '—' }}</td>
                 </tr>
+                {% else %}
+                <tr>
+                  <td colspan="6" class="p-0">
+                    {{ empty_state('bi-clock-history', 'Chưa có lịch sử đơn giá') }}
+                  </td>
+                </tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -192,16 +206,21 @@
   {% endif %}
   {% endfor %}
 </div>
+{% else %}
+<div class="bm-card">
+  {{ empty_state('bi-tags', 'Chưa có khoản thu nào', 'Tạo khoản thu bắt buộc hoặc tự nguyện để bắt đầu cấu hình bảng giá.', 'Tạo khoản thu' if can_edit_fees else '', '', '#addFeeModal' if can_edit_fees else '') }}
+</div>
+{% endif %}
 
 {% if can_edit_fees %}
-<div class="modal fade" id="addFeeModal" tabindex="-1">
-  <div class="modal-dialog">
+<div class="modal fade" id="addFeeModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form method="post" class="modal-content">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create_type">
       <div class="modal-header">
-        <h5 class="modal-title fw-bold">Tạo khoản thu mới (US-13)</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <h5 class="modal-title fw-bold">Tạo khoản thu mới</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
       </div>
       <div class="modal-body">
         <div class="mb-3">
@@ -209,14 +228,14 @@
           <input type="text" name="name" class="form-control" placeholder="VD: Phí bảo trì thang máy" required>
         </div>
         <div class="row g-2 mb-3">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Tính chất khoản thu</label>
             <select name="nature" class="form-select" onchange="document.getElementById('mandatoryFields').style.display = (this.value === 'MANDATORY' ? 'block' : 'none');">
               <option value="MANDATORY">Bắt buộc (hằng tháng)</option>
               <option value="VOLUNTARY">Tự nguyện (tùy tâm)</option>
             </select>
           </div>
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Cách tính</label>
             <select name="calc_method" class="form-select">
               <option value="PER_M2">Theo diện tích (m²)</option>
@@ -226,11 +245,11 @@
         </div>
         <div id="mandatoryFields">
           <div class="row g-2 mb-3">
-            <div class="col-6">
+            <div class="col-12 col-sm-6">
               <label class="form-label fw-medium">Đơn giá khởi tạo (VNĐ)</label>
               <input type="number" name="default_price" class="form-control" min="0" value="5000">
             </div>
-            <div class="col-6">
+            <div class="col-12 col-sm-6">
               <label class="form-label fw-medium">Hiệu lực từ kỳ</label>
               <input type="month" name="effective_month" class="form-control" value="{{ next_month_hint }}">
             </div>
@@ -242,7 +261,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+        <button type="button" class="btn btn-bm-secondary" data-bs-dismiss="modal">Hủy</button>
         <button type="submit" class="btn btn-bm-primary">Lưu khoản thu</button>
       </div>
     </form>

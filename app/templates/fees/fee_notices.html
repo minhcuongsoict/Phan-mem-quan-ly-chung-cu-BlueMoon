@@ -1,14 +1,15 @@
 {% extends "base.html" %}
+{% from "macros.html" import empty_state %}
 {% block title %}Thông báo thu phí {{ period.period_month|period_vn }} — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 no-print">
-  <div class="d-flex align-items-center gap-2">
-    <a href="{{ url_for('fees.billing_periods') }}" class="btn btn-light border">
-      <i class="bi bi-arrow-left"></i> Kỳ thu tháng
+<div class="bm-page-header no-print">
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <a href="{{ url_for('fees.billing_periods') }}" class="btn btn-bm-secondary">
+      <i class="bi bi-arrow-left"></i> Kỳ thu &amp; Thông báo
     </a>
     <form method="get" class="d-inline-flex align-items-center gap-2">
-      <select name="apt_id" class="form-select" style="width: 240px;" onchange="this.form.submit()">
+      <select name="apt_id" class="form-select" style="min-width: 220px;" onchange="this.form.submit()">
         <option value="">In toàn bộ {{ all_apts|length }} căn hộ</option>
         {% for a in all_apts %}
           <option value="{{ a.id }}" {{ 'selected' if selected_apt_id == a.id else '' }}>
@@ -18,19 +19,21 @@
       </select>
     </form>
   </div>
+  {% if notices %}
   <button onclick="window.print()" class="btn btn-bm-primary">
-    <i class="bi bi-printer"></i> In Phiếu thông báo phí / Lưu PDF (Mẫu 01)
+    <i class="bi bi-printer"></i> In Thông báo phí / Lưu PDF (Mẫu 01)
   </button>
+  {% endif %}
 </div>
 
 {% for n in notices %}
 <div class="bm-card mx-auto mb-4" style="max-width: 820px; padding: 30px; page-break-after: always;">
-  <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 border-bottom pb-3 mb-3">
     <div>
       <div class="fw-bold fs-5">BAN QUẢN TRỊ CHUNG CƯ BLUEMOON</div>
       <div class="small text-muted">Địa chỉ: Ngã tư Văn Phú, Hà Nội</div>
     </div>
-    <div class="text-end">
+    <div class="text-sm-end">
       <span class="bm-badge bm-badge-blue">Mẫu 01 — Thông báo phí đầu tháng</span>
       <div class="small text-muted mt-1">Hạn nộp: <strong>{{ period.due_date|date_vn }}</strong></div>
     </div>
@@ -39,99 +42,105 @@
   <h4 class="text-center fw-bold my-3">PHIẾU THÔNG BÁO THU PHÍ {{ period.period_month|period_vn|upper }}</h4>
 
   <div class="row mb-3 small">
-    <div class="col-sm-6">
+    <div class="col-12 col-sm-6">
       <div><strong>Mã căn hộ:</strong> {{ n.apt.code }} ({{ n.apt.unit_type|status_label }} · Tầng {{ n.apt.floor }})</div>
       <div><strong>Diện tích thông thủy:</strong> {{ n.apt.area_m2 }} m²</div>
     </div>
-    <div class="col-sm-6">
+    <div class="col-12 col-sm-6">
       <div><strong>Chủ hộ:</strong> {{ n.apt.current_owner_name }}</div>
       <div><strong>Số điện thoại:</strong> {{ n.apt.phone or '—' }}</div>
     </div>
   </div>
 
-  <table class="table table-bordered bm-table mb-3">
-    <thead>
-      <tr>
-        <th>STT</th>
-        <th>Nội dung khoản phí bắt buộc</th>
-        <th>Diễn giải tính phí</th>
-        <th class="text-end">Số tiền phải nộp</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>1</td>
-        <td class="fw-semibold">Nợ kỳ trước chuyển sang</td>
-        <td class="small text-muted">
-          {% if n.prior_unpaid %}
-            {% for pi in n.prior_unpaid %}
-              {{ pi.fee_type.name }} ({{ pi.billing_period.period_month }}: {{ pi.remaining_amount|vnd }}){% if not loop.last %}; {% endif %}
-            {% endfor %}
-          {% else %}
-            Không có nợ cũ
-          {% endif %}
-        </td>
-        <td class="text-end fw-semibold">{{ n.prior_debt|vnd }}</td>
-      </tr>
-      {% for inv in n.current_invoices %}
-      <tr>
-        <td>{{ loop.index + 1 }}</td>
-        <td>
-          <span class="fw-medium">{{ inv.fee_type.name }}</span> ({{ period.period_month }})
-          {% if inv.fee_type.fee_category == 'PARKING' %}
-            <span class="bm-badge bm-badge-blue ms-1">Gửi xe</span>
-          {% elif inv.fee_type.fee_category == 'UTILITY' %}
-            <span class="bm-badge bm-badge-purple ms-1">Thu hộ tiện ích</span>
-          {% endif %}
-        </td>
-        <td class="small text-muted">
-          {% if inv.fee_type.calc_method == 'PER_M2' %}
-            {{ inv.area_snapshot }} m² × {{ inv.unit_price_snapshot|vnd }}/m²
-          {% elif inv.fee_type.calc_method == 'PER_VEHICLE' %}
-            {{ inv.description_snapshot or (inv.quantity_snapshot ~ ' xe × ' ~ (inv.unit_price_snapshot|vnd) ~ '/xe/tháng') }}
-          {% elif inv.fee_type.calc_method == 'UTILITY_BILL' %}
-            {{ inv.description_snapshot or (inv.utility_bill.bill_ref if inv.utility_bill else 'Theo thông báo nhà cung cấp') }}
-          {% else %}
-            Mức cố định theo hộ
-          {% endif %}
-        </td>
-        <td class="text-end fw-semibold">{{ inv.amount_due|vnd }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-    <tfoot>
-      <tr class="table-light small">
-        <td colspan="4" class="text-end text-muted">
-          Tổng hợp kỳ {{ period.period_month }}:
-          Phí căn hộ <strong>{{ n.standard_due|vnd }}</strong> ·
-          Phí gửi xe <strong>{{ n.parking_due|vnd }}</strong> ·
-          Điện/Nước/Internet <strong>{{ n.utility_due|vnd }}</strong> ·
-          Nợ kỳ trước <strong>{{ n.prior_debt|vnd }}</strong>
-        </td>
-      </tr>
-      <tr>
-        <th colspan="3" class="text-end">Tổng số tiền bắt buộc phải nộp (hạn {{ period.due_date|date_vn }}):</th>
-        <th class="text-end fs-5 text-danger">{{ n.grand_total|vnd }}</th>
-      </tr>
-    </tfoot>
-  </table>
+  <div class="table-responsive">
+    <table class="table table-bordered bm-table mb-3">
+      <thead>
+        <tr>
+          <th>STT</th>
+          <th>Nội dung khoản phí bắt buộc</th>
+          <th>Diễn giải tính phí</th>
+          <th class="text-end">Số tiền phải nộp</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>1</td>
+          <td class="fw-semibold">Nợ kỳ trước chuyển sang</td>
+          <td class="small text-muted">
+            {% if n.prior_unpaid %}
+              {% for pi in n.prior_unpaid %}
+                {{ pi.fee_type.name }} ({{ pi.billing_period.period_month }}: {{ pi.remaining_amount|vnd }}){% if not loop.last %}; {% endif %}
+              {% endfor %}
+            {% else %}
+              Không có nợ cũ
+            {% endif %}
+          </td>
+          <td class="text-end fw-semibold text-nowrap">{{ n.prior_debt|vnd }}</td>
+        </tr>
+        {% for inv in n.current_invoices %}
+        <tr>
+          <td>{{ loop.index + 1 }}</td>
+          <td>
+            <span class="fw-medium">{{ inv.fee_type.name }}</span> ({{ period.period_month }})
+            {% if inv.fee_type.fee_category == 'PARKING' %}
+              <span class="bm-badge bm-badge-blue ms-1">Gửi xe</span>
+            {% elif inv.fee_type.fee_category == 'UTILITY' %}
+              <span class="bm-badge bm-badge-purple ms-1">Thu hộ tiện ích</span>
+            {% endif %}
+          </td>
+          <td class="small text-muted">
+            {% if inv.fee_type.calc_method == 'PER_M2' %}
+              {{ inv.area_snapshot }} m² × {{ inv.unit_price_snapshot|vnd }}/m²
+            {% elif inv.fee_type.calc_method == 'PER_VEHICLE' %}
+              {{ inv.description_snapshot or (inv.quantity_snapshot ~ ' xe × ' ~ (inv.unit_price_snapshot|vnd) ~ '/xe/tháng') }}
+            {% elif inv.fee_type.calc_method == 'UTILITY_BILL' %}
+              {{ inv.description_snapshot or (inv.utility_bill.bill_ref if inv.utility_bill else 'Theo thông báo nhà cung cấp') }}
+            {% else %}
+              Mức cố định theo hộ
+            {% endif %}
+          </td>
+          <td class="text-end fw-semibold text-nowrap">{{ inv.amount_due|vnd }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="table-light small">
+          <td colspan="4" class="text-end text-muted">
+            Tổng hợp kỳ {{ period.period_month }}:
+            Phí căn hộ <strong>{{ n.standard_due|vnd }}</strong> ·
+            Phí gửi xe <strong>{{ n.parking_due|vnd }}</strong> ·
+            Điện/Nước/Internet <strong>{{ n.utility_due|vnd }}</strong> ·
+            Nợ kỳ trước <strong>{{ n.prior_debt|vnd }}</strong>
+          </td>
+        </tr>
+        <tr>
+          <th colspan="3" class="text-end">Tổng số tiền bắt buộc phải nộp (hạn {{ period.due_date|date_vn }}):</th>
+          <th class="text-end fs-5 text-danger text-nowrap">{{ n.grand_total|vnd }}</th>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
 
   {% if open_campaigns %}
   <div class="p-3 border rounded-3 bg-light mb-3 small">
-    <div class="fw-semibold mb-1"><i class="bi bi-heart text-danger me-1"></i>Thông tin các đợt vận động đóng góp tự nguyện đang mở:</div>
+    <div class="fw-semibold mb-1"><i class="bi bi-heart text-danger me-1"></i>Các đợt đóng góp tự nguyện đang mở:</div>
     <ul class="mb-1 ps-3">
       {% for c in open_campaigns %}
         <li><strong>{{ c.name }}</strong> ({{ c.start_date|date_vn }} – {{ c.end_date|date_vn if c.end_date else 'Đang mở' }}): {{ c.description }}</li>
       {% endfor %}
     </ul>
-    <div class="text-muted fst-italic">* Ghi chú: Các khoản đóng góp trên hoàn toàn tự nguyện tùy tâm, không cộng và không tính vào công nợ bắt buộc của căn hộ.</div>
+    <div class="text-muted fst-italic">* Các khoản đóng góp trên hoàn toàn tự nguyện, không cộng vào công nợ bắt buộc của căn hộ.</div>
   </div>
   {% endif %}
 
   <div class="small border-top pt-2 text-muted d-flex justify-content-between flex-wrap gap-2">
     <div><strong>Chuyển khoản BQT:</strong> Techcombank · STK <code>190388889999</code> · BAN QUAN TRI CHUNG CU BLUEMOON (Nội dung: <code>{{ n.apt.code }} NOP PHI</code>)</div>
-    <div><strong>Quầy Thủ quỹ Tầng 1:</strong> 08:00–11:30 & 13:30–17:30 hằng ngày</div>
+    <div><strong>Quầy Thủ quỹ Tầng 1:</strong> 08:00–11:30 &amp; 13:30–17:30 hằng ngày</div>
   </div>
+</div>
+{% else %}
+<div class="bm-card">
+  {{ empty_state('bi-file-earmark-text', 'Chưa có thông báo phí cho kỳ này', 'Kỳ thu hiện chưa phát sinh dòng công nợ nào để hiển thị phiếu thông báo.', 'Quay lại Kỳ thu & Thông báo', url_for('fees.billing_periods')) }}
 </div>
 {% endfor %}
 {% endblock %}

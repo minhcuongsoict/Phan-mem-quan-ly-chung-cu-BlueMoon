@@ -1,153 +1,192 @@
 {% extends "base.html" %}
-{% from "macros.html" import kpi_card %}
-{% block title %}Báo cáo & Thống kê — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state, kpi_card %}
+{% block title %}Báo cáo &amp; Thống kê — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 no-print">
+<div class="bm-page-header no-print">
   <div>
-    <h1 class="bm-page-title">Báo cáo Tài chính, Đóng góp & Nhân khẩu Phường (SCR-11)</h1>
-    <div class="bm-page-subtitle">Kết xuất Excel (.xlsx) & In PDF khớp 100% số liệu màn hình · Phân tách quyền theo NĐ 13/2023/NĐ-CP</div>
+    <h1 class="bm-page-title">Báo cáo &amp; Thống kê</h1>
+    <div class="bm-page-subtitle">Tổng hợp số liệu theo kỳ, phương tiện, tiện ích, đóng góp tự nguyện và nhân khẩu</div>
   </div>
-  <button onclick="window.print()" class="btn btn-light border"><i class="bi bi-printer me-1"></i> In / Xuất PDF</button>
+  <button onclick="window.print()" class="btn btn-bm-secondary"><i class="bi bi-printer"></i> In / Lưu PDF</button>
 </div>
 
-{% if can_view_finance %}
-<!-- ====================================================================== -->
-<!-- PHẦN 1 & 2: BÁO CÁO THU PHÍ THÁNG (US-21) & LỌC HỘ NỢ >= N KỲ (US-22) -->
-<!-- ====================================================================== -->
-<form method="get" class="bm-filter-bar no-print">
-  <select name="period" class="form-select" style="width: 175px;" onchange="this.form.submit()">
-    {% for p in periods %}
-      <option value="{{ p.period_month }}" {{ 'selected' if selected_month == p.period_month else '' }}>
-        {{ p.period_month|period_vn }}
-      </option>
-    {% endfor %}
-  </select>
-  <input type="text" name="apt_q" value="{{ apt_q }}" class="form-control" style="width: 185px;" placeholder="Lọc mã căn / chủ hộ...">
-  <select name="vehicle_type" class="form-select" style="width: 155px;">
-    <option value="">Tất cả loại xe</option>
-    {% for code, label in vehicle_types.items() %}
-      <option value="{{ code }}" {{ 'selected' if vehicle_type_filter == code else '' }}>{{ label }}</option>
-    {% endfor %}
-  </select>
-  <select name="service_type" class="form-select" style="width: 160px;">
-    <option value="">Tất cả tiện ích</option>
-    {% for code, label in service_types.items() %}
-      <option value="{{ code }}" {{ 'selected' if service_type_filter == code else '' }}>{{ label }}</option>
-    {% endfor %}
-  </select>
-  <div class="d-flex align-items-center gap-1">
-    <span class="small text-muted">Nợ ≥</span>
-    <input type="number" name="min_periods" value="{{ min_debt_periods }}" min="1" class="form-control" style="width: 68px;">
-    <span class="small text-muted">kỳ</span>
-  </div>
-  <button type="submit" class="btn btn-bm-primary">Xem báo cáo</button>
+<!-- Thanh điều hướng Tab báo cáo theo phân quyền -->
+<ul class="nav bm-tabs-scroll no-print" role="tablist">
+  {% if can_view_finance %}
+  <li class="nav-item">
+    <button class="nav-link {{ 'active' if active_tab == 'overview' else '' }}" data-bs-toggle="pill" data-bs-target="#rptOverview" data-bm-tab-param="tab" data-bm-tab-value="overview" type="button" role="tab">
+      <i class="bi bi-receipt me-1"></i> Tổng hợp kỳ
+    </button>
+  </li>
+  <li class="nav-item">
+    <button class="nav-link {{ 'active' if active_tab == 'parking' else '' }}" data-bs-toggle="pill" data-bs-target="#rptParking" data-bm-tab-param="tab" data-bm-tab-value="parking" type="button" role="tab">
+      <i class="bi bi-car-front me-1"></i> Phí gửi xe
+    </button>
+  </li>
+  <li class="nav-item">
+    <button class="nav-link {{ 'active' if active_tab == 'utilities' else '' }}" data-bs-toggle="pill" data-bs-target="#rptUtilities" data-bm-tab-param="tab" data-bm-tab-value="utilities" type="button" role="tab">
+      <i class="bi bi-lightning-charge me-1"></i> Điện · Nước · Internet
+    </button>
+  </li>
+  <li class="nav-item">
+    <button class="nav-link {{ 'active' if active_tab == 'overdue' else '' }}" data-bs-toggle="pill" data-bs-target="#rptOverdue" data-bm-tab-param="tab" data-bm-tab-value="overdue" type="button" role="tab">
+      <i class="bi bi-exclamation-circle me-1"></i> Công nợ quá hạn
+      {% if long_debt_rows %}<span class="bm-badge bm-badge-red ms-1">{{ long_debt_rows|length }}</span>{% endif %}
+    </button>
+  </li>
+  {% endif %}
+  {% if can_view_campaigns %}
+  <li class="nav-item">
+    <button class="nav-link {{ 'active' if active_tab == 'campaigns' else '' }}" data-bs-toggle="pill" data-bs-target="#rptCampaigns" data-bm-tab-param="tab" data-bm-tab-value="campaigns" type="button" role="tab">
+      <i class="bi bi-heart me-1"></i> Đóng góp tự nguyện
+    </button>
+  </li>
+  {% endif %}
+  {% if can_view_residents %}
+  <li class="nav-item">
+    <button class="nav-link {{ 'active' if active_tab == 'residents' else '' }}" data-bs-toggle="pill" data-bs-target="#rptResidents" data-bm-tab-param="tab" data-bm-tab-value="residents" type="button" role="tab">
+      <i class="bi bi-people me-1"></i> Nhân khẩu nộp Phường
+    </button>
+  </li>
+  {% endif %}
+</ul>
 
-  <div class="ms-auto d-flex flex-wrap gap-2">
-    {% if selected_month %}
-    <a href="{{ url_for('reports.export_monthly_excel', period=selected_month, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-mint">
-      <i class="bi bi-file-earmark-excel"></i> Excel kỳ {{ selected_month }}
-    </a>
-    <a href="{{ url_for('reports.export_parking_excel', period=selected_month, vehicle_type=vehicle_type_filter, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-blue">
-      <i class="bi bi-file-earmark-excel"></i> Excel Gửi xe
-    </a>
-    <a href="{{ url_for('reports.export_utilities_excel', period=selected_month, service_type=service_type_filter, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-purple">
-      <i class="bi bi-file-earmark-excel"></i> Excel Tiện ích
-    </a>
-    {% endif %}
-    <a href="{{ url_for('reports.export_overdue_excel', min_periods=min_debt_periods) }}" class="bm-pill-btn bm-pill-amber">
-      <i class="bi bi-file-earmark-excel"></i> Excel nợ ≥ {{ min_debt_periods }} kỳ
-    </a>
-  </div>
-</form>
-
-<div class="row g-3 mb-4">
-  <div class="col-sm-6 col-xl-3">{{ kpi_card("Phải thu bắt buộc (" ~ selected_month ~ ")", monthly_summary.due|vnd, monthly_summary.paid_apts ~ " hộ nộp đủ / " ~ monthly_summary.unpaid_apts ~ " hộ còn nợ", "bi-receipt", "text-primary") }}</div>
-  <div class="col-sm-6 col-xl-3">{{ kpi_card("Đã thu bắt buộc", monthly_summary.paid|vnd, "Gạch nợ trực tiếp vào kỳ", "bi-check-circle", "text-success") }}</div>
-  <div class="col-sm-6 col-xl-3">{{ kpi_card("Còn nợ bắt buộc", monthly_summary.remaining|vnd, "Không bao gồm quỹ tự nguyện", "bi-exclamation-circle", "text-danger") }}</div>
-  <div class="col-sm-6 col-xl-3">{{ kpi_card("Thu tự nguyện trong tháng", monthly_summary.voluntary_paid|vnd, "Tách riêng, không tính công nợ", "bi-heart", "text-info") }}</div>
-</div>
-
-<!-- Bảng chi tiết từng khoản thu bắt buộc trong kỳ (US-21 AC1) -->
-<div class="bm-card mb-4">
-  <h5 class="fw-bold mb-3">1. Chi tiết thu phí theo từng khoản bắt buộc ({{ selected_month|period_vn }})</h5>
-  <div class="table-responsive">
-    <table class="table bm-table">
-      <thead>
-        <tr>
-          <th>Khoản thu bắt buộc</th>
-          <th class="text-end">Tổng phải thu</th>
-          <th class="text-end">Đã thu</th>
-          <th class="text-end">Còn nợ</th>
-          <th class="text-end">Số hộ chưa nộp đủ</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for fb in fee_breakdown %}
-        <tr>
-          <td class="fw-semibold">{{ fb.name }}</td>
-          <td class="text-end">{{ fb.due|vnd }}</td>
-          <td class="text-end text-success fw-semibold">{{ fb.paid|vnd }}</td>
-          <td class="text-end text-danger fw-semibold">{{ fb.remaining|vnd }}</td>
-          <td class="text-end">{{ fb.unpaid_count }} hộ</td>
-        </tr>
-        {% else %}
-        <tr><td colspan="5" class="text-center text-muted py-3">Chưa có dữ liệu kỳ thu này.</td></tr>
+<div class="tab-content">
+  {% if can_view_finance %}
+  <!-- TAB 1: TỔNG HỢP KỲ & ĐỐI SOÁT HỘ -->
+  <div class="tab-pane fade {{ 'show active' if active_tab == 'overview' else '' }}" id="rptOverview">
+    <form method="get" class="bm-filter-bar no-print">
+      <input type="hidden" name="tab" value="overview">
+      <input type="hidden" name="min_periods" value="{{ min_debt_periods }}">
+      <select name="period" class="form-select bm-filter-select" onchange="this.form.submit()">
+        {% for p in periods %}
+          <option value="{{ p.period_month }}" {{ 'selected' if selected_month == p.period_month else '' }}>
+            {{ p.period_month|period_vn }}
+          </option>
         {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-
-<!-- Bảng đối soát v2 theo từng hộ, loại xe & dịch vụ tiện ích -->
-<div class="bm-card mb-4">
-  <h5 class="fw-bold mb-3">1B. Đối soát tổng hợp theo hộ ({{ selected_month|period_vn }})</h5>
-  <div class="table-responsive">
-    <table class="table bm-table">
-      <thead>
-        <tr>
-          <th>Căn hộ</th>
-          <th>Chủ hộ</th>
-          <th class="text-end">Phí căn hộ</th>
-          <th class="text-end">Phí gửi xe</th>
-          <th class="text-end">Điện/Nước/Net</th>
-          <th class="text-end">Tổng phải thu</th>
-          <th class="text-end">Đã thu</th>
-          <th class="text-end">Còn nợ</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for hr in household_reconciliation %}
-        <tr>
-          <td class="fw-semibold">{{ hr.apt.code }}</td>
-          <td>{{ hr.apt.current_owner_name or '—' }}</td>
-          <td class="text-end">{{ hr.standard|vnd }}</td>
-          <td class="text-end">{{ hr.parking|vnd }}</td>
-          <td class="text-end">{{ hr.utility|vnd }}</td>
-          <td class="text-end fw-semibold">{{ hr.due|vnd }}</td>
-          <td class="text-end text-success fw-semibold">{{ hr.paid|vnd }}</td>
-          <td class="text-end {{ 'text-danger fw-bold' if hr.remaining > 0 else 'text-success' }}">{{ hr.remaining|vnd }}</td>
-        </tr>
-        {% else %}
-        <tr><td colspan="8" class="text-center text-muted py-3">Không có dữ liệu đối soát hộ cho bộ lọc này.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-
-<div class="row g-4 mb-4">
-  <div class="col-lg-6">
-    <div class="bm-card h-100">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0">1C. Báo cáo Phí gửi xe theo loại xe ({{ selected_month|period_vn }})</h5>
-        {% if selected_month %}
-        <a href="{{ url_for('reports.export_parking_excel', period=selected_month, vehicle_type=vehicle_type_filter, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-blue py-1 px-2 no-print">
-          <i class="bi bi-file-earmark-excel"></i> Excel
-        </a>
-        {% endif %}
+      </select>
+      <div class="bm-filter-search" style="max-width: 240px;">
+        <input type="text" name="apt_q" value="{{ apt_q }}" class="form-control" placeholder="Lọc mã căn / chủ hộ...">
       </div>
-      <div class="table-responsive mb-3">
+      <button type="submit" class="btn btn-bm-primary"><i class="bi bi-funnel"></i> Xem báo cáo</button>
+      {% if apt_q %}
+        <a href="{{ url_for('reports.index', tab='overview', period=selected_month) }}" class="btn btn-bm-secondary">Xóa lọc</a>
+      {% endif %}
+      {% if selected_month %}
+      <a href="{{ url_for('reports.export_monthly_excel', period=selected_month, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-mint ms-md-auto" data-bm-download="Đang xuất Excel báo cáo tổng hợp kỳ...">
+        <i class="bi bi-file-earmark-excel"></i> Xuất Excel kỳ {{ selected_month }}
+      </a>
+      {% endif %}
+    </form>
+
+    <div class="row g-3 mb-4">
+      <div class="col-12 col-sm-6 col-xl-3">{{ kpi_card("Phải thu bắt buộc (" ~ (selected_month or '—') ~ ")", monthly_summary.due|vnd, monthly_summary.paid_apts ~ " hộ nộp đủ / " ~ monthly_summary.unpaid_apts ~ " hộ còn nợ", "bi-receipt", "text-primary") }}</div>
+      <div class="col-12 col-sm-6 col-xl-3">{{ kpi_card("Đã thu bắt buộc", monthly_summary.paid|vnd, "Gạch nợ trực tiếp vào kỳ", "bi-check-circle", "text-success") }}</div>
+      <div class="col-12 col-sm-6 col-xl-3">{{ kpi_card("Còn nợ bắt buộc", monthly_summary.remaining|vnd, "Không bao gồm quỹ tự nguyện", "bi-exclamation-circle", "text-danger") }}</div>
+      <div class="col-12 col-sm-6 col-xl-3">{{ kpi_card("Thu tự nguyện trong tháng", monthly_summary.voluntary_paid|vnd, "Tách riêng, không tính công nợ", "bi-heart", "text-primary") }}</div>
+    </div>
+
+    <div class="bm-card mb-4">
+      <h5 class="fw-bold mb-3">Chi tiết thu phí theo khoản bắt buộc ({{ selected_month|period_vn }})</h5>
+      <div class="table-responsive">
+        <table class="table bm-table" data-bm-datatable data-bm-page-size="10">
+          <thead>
+            <tr>
+              <th data-bm-sort="text">Khoản thu bắt buộc</th>
+              <th class="text-end" data-bm-sort="num">Tổng phải thu</th>
+              <th class="text-end" data-bm-sort="num">Đã thu</th>
+              <th class="text-end" data-bm-sort="num">Còn nợ</th>
+              <th class="text-end" data-bm-sort="num">Hộ chưa nộp đủ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for fb in fee_breakdown %}
+            <tr>
+              <td class="fw-semibold">{{ fb.name }}</td>
+              <td class="text-end text-nowrap" data-sort-val="{{ fb.due }}">{{ fb.due|vnd }}</td>
+              <td class="text-end text-success fw-semibold text-nowrap" data-sort-val="{{ fb.paid }}">{{ fb.paid|vnd }}</td>
+              <td class="text-end text-danger fw-semibold text-nowrap" data-sort-val="{{ fb.remaining }}">{{ fb.remaining|vnd }}</td>
+              <td class="text-end text-nowrap" data-sort-val="{{ fb.unpaid_count }}">{{ fb.unpaid_count }} hộ</td>
+            </tr>
+            {% else %}
+            <tr data-bm-empty-row="1">
+              <td colspan="5" class="p-0">{{ empty_state('bi-receipt', 'Chưa có dữ liệu kỳ thu này') }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="bm-card">
+      <h5 class="fw-bold mb-3">Đối soát tổng hợp theo hộ ({{ selected_month|period_vn }})</h5>
+      <div class="table-responsive">
+        <table class="table bm-table" data-bm-datatable data-bm-page-size="12">
+          <thead>
+            <tr>
+              <th data-bm-sort="text">Căn hộ</th>
+              <th data-bm-sort="text">Chủ hộ</th>
+              <th class="text-end" data-bm-sort="num">Phí căn hộ</th>
+              <th class="text-end" data-bm-sort="num">Phí gửi xe</th>
+              <th class="text-end" data-bm-sort="num">Điện · Nước · Net</th>
+              <th class="text-end" data-bm-sort="num">Tổng phải thu</th>
+              <th class="text-end" data-bm-sort="num">Đã thu</th>
+              <th class="text-end" data-bm-sort="num">Còn nợ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for hr in household_reconciliation %}
+            <tr>
+              <td class="fw-semibold">{{ hr.apt.code }}</td>
+              <td>{{ hr.apt.current_owner_name or '—' }}</td>
+              <td class="text-end text-nowrap" data-sort-val="{{ hr.standard }}">{{ hr.standard|vnd }}</td>
+              <td class="text-end text-nowrap" data-sort-val="{{ hr.parking }}">{{ hr.parking|vnd }}</td>
+              <td class="text-end text-nowrap" data-sort-val="{{ hr.utility }}">{{ hr.utility|vnd }}</td>
+              <td class="text-end fw-semibold text-nowrap" data-sort-val="{{ hr.due }}">{{ hr.due|vnd }}</td>
+              <td class="text-end text-success fw-semibold text-nowrap" data-sort-val="{{ hr.paid }}">{{ hr.paid|vnd }}</td>
+              <td class="text-end text-nowrap {{ 'text-danger fw-bold' if hr.remaining > 0 else 'text-success' }}" data-sort-val="{{ hr.remaining }}">{{ hr.remaining|vnd }}</td>
+            </tr>
+            {% else %}
+            <tr data-bm-empty-row="1">
+              <td colspan="8" class="p-0">{{ empty_state('bi-table', 'Không có dữ liệu đối soát hộ cho bộ lọc này') }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: PHÍ GỬI XE -->
+  <div class="tab-pane fade {{ 'show active' if active_tab == 'parking' else '' }}" id="rptParking">
+    <form method="get" class="bm-filter-bar no-print">
+      <input type="hidden" name="tab" value="parking">
+      <select name="period" class="form-select bm-filter-select">
+        {% for p in periods %}
+          <option value="{{ p.period_month }}" {{ 'selected' if selected_month == p.period_month else '' }}>{{ p.period_month|period_vn }}</option>
+        {% endfor %}
+      </select>
+      <select name="vehicle_type" class="form-select bm-filter-select">
+        <option value="">Tất cả loại xe</option>
+        {% for code, label in vehicle_types.items() %}
+          <option value="{{ code }}" {{ 'selected' if vehicle_type_filter == code else '' }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <div class="bm-filter-search" style="max-width: 240px;">
+        <input type="text" name="apt_q" value="{{ apt_q }}" class="form-control" placeholder="Lọc mã căn / chủ hộ...">
+      </div>
+      <button type="submit" class="btn btn-bm-primary"><i class="bi bi-funnel"></i> Lọc</button>
+      {% if selected_month %}
+      <a href="{{ url_for('reports.export_parking_excel', period=selected_month, vehicle_type=vehicle_type_filter, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-blue ms-md-auto" data-bm-download="Đang xuất Excel báo cáo gửi xe...">
+        <i class="bi bi-file-earmark-excel"></i> Xuất Excel Gửi xe
+      </a>
+      {% endif %}
+    </form>
+
+    <div class="bm-card mb-4">
+      <h5 class="fw-bold mb-3">Tổng hợp phí gửi xe theo loại xe ({{ selected_month|period_vn }})</h5>
+      <div class="table-responsive">
         <table class="table bm-table">
           <thead>
             <tr>
@@ -165,27 +204,32 @@
               <td class="fw-semibold">{{ ps.label }}</td>
               <td class="text-end">{{ ps.active_count }}</td>
               <td class="text-end">{{ ps.billed_qty }} xe ({{ ps.apt_count }} hộ)</td>
-              <td class="text-end">{{ ps.due|vnd }}</td>
-              <td class="text-end text-success fw-semibold">{{ ps.paid|vnd }}</td>
-              <td class="text-end text-danger fw-semibold">{{ ps.remaining|vnd }}</td>
+              <td class="text-end text-nowrap">{{ ps.due|vnd }}</td>
+              <td class="text-end text-success fw-semibold text-nowrap">{{ ps.paid|vnd }}</td>
+              <td class="text-end text-danger fw-semibold text-nowrap">{{ ps.remaining|vnd }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="6" class="text-center text-muted py-3">Chưa có dữ liệu phí gửi xe kỳ này.</td></tr>
+            <tr>
+              <td colspan="6" class="p-0">{{ empty_state('bi-car-front', 'Chưa có dữ liệu phí gửi xe kỳ này') }}</td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
-      {% if parking_details %}
-      <h6 class="fw-bold mb-2">Chi tiết phí gửi xe theo hộ ({{ parking_details|length }} dòng)</h6>
+    </div>
+
+    <div class="bm-card">
+      <h5 class="fw-bold mb-3">Chi tiết phí gửi xe theo hộ ({{ parking_details|length }} dòng)</h5>
       <div class="table-responsive">
-        <table class="table bm-table small">
+        <table class="table bm-table" data-bm-datatable data-bm-page-size="12">
           <thead>
             <tr>
-              <th>Căn hộ</th>
-              <th>Loại xe</th>
-              <th class="text-end">SL × Đơn giá</th>
-              <th class="text-end">Phải thu</th>
-              <th class="text-end">Còn nợ</th>
+              <th data-bm-sort="text">Căn hộ</th>
+              <th data-bm-sort="text">Loại xe</th>
+              <th>Diễn giải / Biển số</th>
+              <th class="text-end" data-bm-sort="num">SL × Đơn giá</th>
+              <th class="text-end" data-bm-sort="num">Phải thu</th>
+              <th class="text-end" data-bm-sort="num">Còn nợ</th>
             </tr>
           </thead>
           <tbody>
@@ -193,34 +237,56 @@
             <tr>
               <td class="fw-semibold">{{ pd.apt.code }}</td>
               <td>{{ pd.vehicle_label }}</td>
-              <td class="text-end">{{ pd.qty }} × {{ pd.unit_price|vnd }}</td>
-              <td class="text-end">{{ pd.due|vnd }}</td>
-              <td class="text-end {{ 'text-danger fw-bold' if pd.remaining > 0 else 'text-success' }}">{{ pd.remaining|vnd }}</td>
+              <td class="small text-muted">{{ pd.description or '—' }}</td>
+              <td class="text-end text-nowrap" data-sort-val="{{ pd.qty }}">{{ pd.qty }} × {{ pd.unit_price|vnd }}</td>
+              <td class="text-end text-nowrap" data-sort-val="{{ pd.due }}">{{ pd.due|vnd }}</td>
+              <td class="text-end text-nowrap {{ 'text-danger fw-bold' if pd.remaining > 0 else 'text-success' }}" data-sort-val="{{ pd.remaining }}">{{ pd.remaining|vnd }}</td>
+            </tr>
+            {% else %}
+            <tr data-bm-empty-row="1">
+              <td colspan="6" class="p-0">{{ empty_state('bi-car-front', 'Không có chi tiết phí gửi xe phù hợp bộ lọc') }}</td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
-      {% endif %}
     </div>
   </div>
 
-  <div class="col-lg-6">
-    <div class="bm-card h-100">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0">1D. Đối soát Hóa đơn Điện · Nước · Internet ({{ selected_month|period_vn }})</h5>
-        {% if selected_month %}
-        <a href="{{ url_for('reports.export_utilities_excel', period=selected_month, service_type=service_type_filter, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-purple py-1 px-2 no-print">
-          <i class="bi bi-file-earmark-excel"></i> Excel
-        </a>
-        {% endif %}
+  <!-- TAB 3: ĐIỆN · NƯỚC · INTERNET -->
+  <div class="tab-pane fade {{ 'show active' if active_tab == 'utilities' else '' }}" id="rptUtilities">
+    <form method="get" class="bm-filter-bar no-print">
+      <input type="hidden" name="tab" value="utilities">
+      <select name="period" class="form-select bm-filter-select">
+        {% for p in periods %}
+          <option value="{{ p.period_month }}" {{ 'selected' if selected_month == p.period_month else '' }}>{{ p.period_month|period_vn }}</option>
+        {% endfor %}
+      </select>
+      <select name="service_type" class="form-select bm-filter-select">
+        <option value="">Tất cả dịch vụ</option>
+        {% for code, label in service_types.items() %}
+          <option value="{{ code }}" {{ 'selected' if service_type_filter == code else '' }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <div class="bm-filter-search" style="max-width: 240px;">
+        <input type="text" name="apt_q" value="{{ apt_q }}" class="form-control" placeholder="Lọc mã căn / chủ hộ...">
       </div>
-      <div class="table-responsive mb-3">
+      <button type="submit" class="btn btn-bm-primary"><i class="bi bi-funnel"></i> Lọc</button>
+      {% if selected_month %}
+      <a href="{{ url_for('reports.export_utilities_excel', period=selected_month, service_type=service_type_filter, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-purple ms-md-auto" data-bm-download="Đang xuất Excel báo cáo tiện ích...">
+        <i class="bi bi-file-earmark-excel"></i> Xuất Excel Tiện ích
+      </a>
+      {% endif %}
+    </form>
+
+    <div class="bm-card mb-4">
+      <h5 class="fw-bold mb-3">Tổng hợp hóa đơn Điện · Nước · Internet ({{ selected_month|period_vn }})</h5>
+      <div class="table-responsive">
         <table class="table bm-table">
           <thead>
             <tr>
               <th>Dịch vụ</th>
-              <th class="text-end">Số HĐ</th>
+              <th class="text-end">Số hóa đơn</th>
               <th class="text-end">Phải thu</th>
               <th class="text-end">Đã thu</th>
               <th class="text-end">Còn nợ</th>
@@ -231,27 +297,31 @@
             <tr>
               <td class="fw-semibold">{{ us.label }}</td>
               <td class="text-end">{{ us.bill_count }} ({{ us.unpaid_count }} chưa đủ)</td>
-              <td class="text-end">{{ us.due|vnd }}</td>
-              <td class="text-end text-success fw-semibold">{{ us.paid|vnd }}</td>
-              <td class="text-end text-danger fw-semibold">{{ us.remaining|vnd }}</td>
+              <td class="text-end text-nowrap">{{ us.due|vnd }}</td>
+              <td class="text-end text-success fw-semibold text-nowrap">{{ us.paid|vnd }}</td>
+              <td class="text-end text-danger fw-semibold text-nowrap">{{ us.remaining|vnd }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="5" class="text-center text-muted py-3">Chưa có hóa đơn tiện ích kỳ này.</td></tr>
+            <tr>
+              <td colspan="5" class="p-0">{{ empty_state('bi-lightning-charge', 'Chưa có hóa đơn tiện ích kỳ này') }}</td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
-      {% if utility_details %}
-      <h6 class="fw-bold mb-2">Chi tiết hóa đơn tiện ích ({{ utility_details|length }} hóa đơn)</h6>
+    </div>
+
+    <div class="bm-card">
+      <h5 class="fw-bold mb-3">Chi tiết hóa đơn tiện ích ({{ utility_details|length }} hóa đơn)</h5>
       <div class="table-responsive">
-        <table class="table bm-table small">
+        <table class="table bm-table" data-bm-datatable data-bm-page-size="12">
           <thead>
             <tr>
-              <th>Căn hộ</th>
-              <th>Dịch vụ / Mã HĐ</th>
-              <th class="text-end">Số tiền</th>
-              <th class="text-end">Còn nợ</th>
-              <th>Trạng thái</th>
+              <th data-bm-sort="text">Căn hộ</th>
+              <th data-bm-sort="text">Dịch vụ / Mã hóa đơn</th>
+              <th class="text-end" data-bm-sort="num">Số tiền</th>
+              <th class="text-end" data-bm-sort="num">Còn nợ</th>
+              <th data-bm-sort="text">Trạng thái</th>
             </tr>
           </thead>
           <tbody>
@@ -259,35 +329,18 @@
             <tr>
               <td class="fw-semibold">{{ ud.bill.apartment.code }}</td>
               <td>{{ ud.bill.service_label }} · <code>{{ ud.bill.bill_ref }}</code></td>
-              <td class="text-end">{{ ud.bill.amount|vnd }}</td>
-              <td class="text-end {{ 'text-danger fw-bold' if ud.remaining > 0 else 'text-success' }}">{{ ud.remaining|vnd }}</td>
-              <td><span class="bm-badge {{ 'bm-badge-green' if ud.bill.status == 'PAID' else ('bm-badge-amber' if ud.bill.status == 'PARTIAL' else 'bm-badge-red') }}">{{ ud.bill.status|status_label }}</span></td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% endif %}
-    </div>
-  </div>
-</div>
-
-<div class="row g-4 mb-4">
-  <div class="col-lg-5">
-    <div class="bm-card h-100">
-      <h5 class="fw-bold mb-3">Danh sách hộ chưa nộp đủ ({{ selected_month|period_vn }})</h5>
-      <div class="table-responsive">
-        <table class="table bm-table">
-          <thead><tr><th>Căn hộ</th><th>Chủ hộ</th><th class="text-end">Còn nợ</th></tr></thead>
-          <tbody>
-            {% for apt, debt in unpaid_households %}
-            <tr>
-              <td class="fw-semibold">{{ apt.code }}</td>
-              <td>{{ apt.current_owner_name }}</td>
-              <td class="text-end text-danger fw-bold">{{ debt|vnd }}</td>
+              <td class="text-end text-nowrap" data-sort-val="{{ ud.bill.amount }}">{{ ud.bill.amount|vnd }}</td>
+              <td class="text-end text-nowrap {{ 'text-danger fw-bold' if ud.remaining > 0 else 'text-success' }}" data-sort-val="{{ ud.remaining }}">{{ ud.remaining|vnd }}</td>
+              <td>
+                <span class="bm-badge {{ 'bm-badge-green' if ud.bill.status == 'PAID' else ('bm-badge-amber' if ud.bill.status == 'PARTIAL' else 'bm-badge-red') }}">
+                  {{ ud.bill.status|status_label }}
+                </span>
+              </td>
             </tr>
             {% else %}
-            <tr><td colspan="3" class="text-center text-muted py-3">Tất cả hộ đã nộp đủ kỳ này.</td></tr>
+            <tr data-bm-empty-row="1">
+              <td colspan="5" class="p-0">{{ empty_state('bi-lightning-charge', 'Không có hóa đơn tiện ích phù hợp bộ lọc') }}</td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>
@@ -295,169 +348,231 @@
     </div>
   </div>
 
-  <div class="col-lg-7">
-    <div class="bm-card h-100">
-      <h5 class="fw-bold mb-3">2. Hộ nợ phí kéo dài (≥ {{ min_debt_periods }} kỳ bắt buộc quá hạn — US-22)</h5>
+  <!-- TAB 4: CÔNG NỢ & QUÁ HẠN -->
+  <div class="tab-pane fade {{ 'show active' if active_tab == 'overdue' else '' }}" id="rptOverdue">
+    <form method="get" class="bm-filter-bar no-print">
+      <input type="hidden" name="tab" value="overdue">
+      <input type="hidden" name="period" value="{{ selected_month }}">
+      <div class="d-flex align-items-center gap-2">
+        <label class="small text-muted mb-0" for="minDebtInput">Nợ quá hạn từ</label>
+        <input id="minDebtInput" type="number" name="min_periods" value="{{ min_debt_periods }}" min="1" class="form-control" style="width: 76px;">
+        <span class="small text-muted">kỳ trở lên</span>
+      </div>
+      <div class="bm-filter-search" style="max-width: 240px;">
+        <input type="text" name="apt_q" value="{{ apt_q }}" class="form-control" placeholder="Lọc mã căn / chủ hộ...">
+      </div>
+      <button type="submit" class="btn btn-bm-primary"><i class="bi bi-funnel"></i> Lọc</button>
+      <a href="{{ url_for('reports.export_overdue_excel', min_periods=min_debt_periods) }}" class="bm-pill-btn bm-pill-amber ms-md-auto" data-bm-download="Đang xuất danh sách hộ nợ quá hạn...">
+        <i class="bi bi-file-earmark-excel"></i> Xuất Excel nợ ≥ {{ min_debt_periods }} kỳ
+      </a>
+    </form>
+
+    <div class="row g-4">
+      <div class="col-12 col-lg-5">
+        <div class="bm-card h-100">
+          <h5 class="fw-bold mb-3">Hộ chưa nộp đủ ({{ selected_month|period_vn }})</h5>
+          <div class="table-responsive">
+            <table class="table bm-table" data-bm-datatable data-bm-page-size="10">
+              <thead>
+                <tr>
+                  <th data-bm-sort="text">Căn hộ</th>
+                  <th data-bm-sort="text">Chủ hộ</th>
+                  <th class="text-end" data-bm-sort="num">Còn nợ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for apt, debt in unpaid_households %}
+                <tr>
+                  <td class="fw-semibold">{{ apt.code }}</td>
+                  <td>{{ apt.current_owner_name }}</td>
+                  <td class="text-end text-danger fw-bold text-nowrap" data-sort-val="{{ debt }}">{{ debt|vnd }}</td>
+                </tr>
+                {% else %}
+                <tr data-bm-empty-row="1">
+                  <td colspan="3" class="p-0">{{ empty_state('bi-check2-circle', 'Tất cả hộ đã nộp đủ kỳ này') }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-12 col-lg-7">
+        <div class="bm-card h-100">
+          <h5 class="fw-bold mb-3">Hộ nợ kéo dài (≥ {{ min_debt_periods }} kỳ quá hạn)</h5>
+          <div class="table-responsive">
+            <table class="table bm-table" data-bm-datatable data-bm-page-size="10">
+              <thead>
+                <tr>
+                  <th data-bm-sort="text">Căn hộ</th>
+                  <th data-bm-sort="text">Chủ hộ</th>
+                  <th>SĐT liên hệ</th>
+                  <th data-bm-sort="num">Số kỳ nợ</th>
+                  <th class="text-end" data-bm-sort="num">Tổng nợ quá hạn</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in long_debt_rows %}
+                <tr>
+                  <td class="fw-semibold">{{ row.apt.code }}</td>
+                  <td>{{ row.apt.current_owner_name }}</td>
+                  <td>{{ row.apt.phone or '—' }}</td>
+                  <td data-sort-val="{{ row.period_count }}"><span class="bm-badge bm-badge-red">{{ row.period_count }} kỳ</span></td>
+                  <td class="text-end text-danger fw-bold text-nowrap" data-sort-val="{{ row.total }}">{{ row.total|vnd }}</td>
+                </tr>
+                {% else %}
+                <tr data-bm-empty-row="1">
+                  <td colspan="5" class="p-0">{{ empty_state('bi-check2-circle', 'Không có hộ nợ kéo dài', 'Không có căn hộ nào nợ từ ' ~ min_debt_periods ~ ' kỳ quá hạn trở lên.') }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if can_view_campaigns %}
+  <!-- TAB 5: ĐÓNG GÓP TỰ NGUYỆN -->
+  <div class="tab-pane fade {{ 'show active' if active_tab == 'campaigns' else '' }}" id="rptCampaigns">
+    <form method="get" class="bm-filter-bar no-print">
+      <input type="hidden" name="tab" value="campaigns">
+      <input type="hidden" name="period" value="{{ selected_month }}">
+      <input type="hidden" name="min_periods" value="{{ min_debt_periods }}">
+      <select name="campaign_id" class="form-select bm-filter-select" style="flex-basis: 240px;">
+        <option value="">Tất cả đợt đóng góp</option>
+        {% for c in all_campaigns %}
+          <option value="{{ c.id }}" {{ 'selected' if selected_campaign_id == c.id else '' }}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+      <input type="date" name="camp_from" value="{{ camp_from }}" class="form-control bm-filter-date" title="Từ ngày" aria-label="Từ ngày">
+      <input type="date" name="camp_to" value="{{ camp_to }}" class="form-control bm-filter-date" title="Đến ngày" aria-label="Đến ngày">
+      <button type="submit" class="btn btn-bm-primary"><i class="bi bi-funnel"></i> Lọc</button>
+      <a href="{{ url_for('reports.export_campaigns_excel', campaign_id=selected_campaign_id or '', camp_from=camp_from, camp_to=camp_to) }}" class="bm-pill-btn bm-pill-mint ms-md-auto" data-bm-download="Đang xuất Excel đóng góp tự nguyện...">
+        <i class="bi bi-file-earmark-excel"></i> Xuất Excel đóng góp
+      </a>
+    </form>
+
+    <div class="bm-card mb-4">
+      <h5 class="fw-bold mb-3">Tổng hợp các đợt đóng góp tự nguyện</h5>
       <div class="table-responsive">
         <table class="table bm-table">
           <thead>
             <tr>
-              <th>Căn hộ</th>
-              <th>Chủ hộ</th>
-              <th>SĐT đôn đốc</th>
-              <th>Số kỳ nợ</th>
-              <th class="text-end">Tổng nợ quá hạn</th>
+              <th>Tên đợt vận động</th>
+              <th>Số hộ tham gia / Tổng hộ</th>
+              <th class="text-end">Tổng tiền thu được</th>
             </tr>
           </thead>
           <tbody>
-            {% for row in long_debt_rows %}
+            {% for cs in campaign_stats %}
             <tr>
-              <td class="fw-semibold">{{ row.apt.code }}</td>
-              <td>{{ row.apt.current_owner_name }}</td>
-              <td>{{ row.apt.phone or '—' }}</td>
-              <td><span class="bm-badge bm-badge-red">{{ row.period_count }} kỳ</span></td>
-              <td class="text-end text-danger fw-bold">{{ row.total|vnd }}</td>
+              <td class="fw-semibold">{{ cs.campaign.name }}</td>
+              <td>{{ cs.apts_joined }} / {{ cs.total_occupied }} hộ</td>
+              <td class="text-end fw-bold text-success text-nowrap">{{ cs.total_amount|vnd }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="5" class="text-center text-muted py-3">Không có hộ nào nợ từ {{ min_debt_periods }} kỳ quá hạn trở lên.</td></tr>
+            <tr>
+              <td colspan="3" class="p-0">{{ empty_state('bi-heart', 'Chưa có đợt đóng góp nào') }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th colspan="2" class="text-end">Tổng cộng các đợt đang lọc:</th>
+              <th class="text-end text-success fs-6 text-nowrap">{{ campaign_grand_total|vnd }}</th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div class="bm-card">
+      <h5 class="fw-bold mb-3">Chi tiết lượt đóng góp ({{ campaign_donations_detail|length }} lượt)</h5>
+      <div class="table-responsive">
+        <table class="table bm-table" data-bm-datatable data-bm-page-size="12">
+          <thead>
+            <tr>
+              <th data-bm-sort="text">Số phiếu</th>
+              <th data-bm-sort="text">Tên quỹ</th>
+              <th data-bm-sort="text">Mã căn</th>
+              <th data-bm-sort="text">Người đóng góp</th>
+              <th data-bm-sort="text">Ngày góp</th>
+              <th data-bm-sort="text">Người thu</th>
+              <th class="text-end" data-bm-sort="num">Số tiền</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for d in campaign_donations_detail %}
+            <tr>
+              <td class="fw-semibold text-nowrap">{{ d.receipt_no }}</td>
+              <td>{{ d.campaign_name }}</td>
+              <td class="fw-semibold">{{ d.apt_code }}</td>
+              <td>{{ d.owner_name }}</td>
+              <td class="text-nowrap">{{ d.paid_at|datetime_vn }}</td>
+              <td>{{ d.collector_name }}</td>
+              <td class="text-end fw-bold text-nowrap" data-sort-val="{{ d.amount }}">{{ d.amount|vnd }}</td>
+            </tr>
+            {% else %}
+            <tr data-bm-empty-row="1">
+              <td colspan="7" class="p-0">{{ empty_state('bi-heart', 'Chưa có lượt đóng góp trong phạm vi lọc') }}</td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
     </div>
   </div>
-</div>
-{% endif %}
+  {% endif %}
 
-{% if can_view_campaigns %}
-<!-- ====================================================================== -->
-<!-- PHẦN 3: THỐNG KÊ ĐỢT ĐÓNG GÓP TỰ NGUYỆN (US-23 / UC-18)               -->
-<!-- ====================================================================== -->
-<div class="bm-card mb-4">
-  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
-    <h5 class="fw-bold mb-0">3. Thống kê các đợt đóng góp tự nguyện (US-23)</h5>
-    <a href="{{ url_for('reports.export_campaigns_excel', campaign_id=selected_campaign_id or '', camp_from=camp_from, camp_to=camp_to) }}" class="bm-pill-btn bm-pill-mint no-print">
-      <i class="bi bi-file-earmark-excel"></i> Xuất Excel đóng góp
-    </a>
-  </div>
+  {% if can_view_residents %}
+  <!-- TAB 6: NHÂN KHẨU NỘP PHƯỜNG -->
+  <div class="tab-pane fade {{ 'show active' if active_tab == 'residents' else '' }}" id="rptResidents">
+    <form method="get" class="bm-filter-bar no-print">
+      <input type="hidden" name="tab" value="residents">
+      <input type="hidden" name="period" value="{{ selected_month }}">
+      <span class="small text-muted">Khoảng ngày thống kê:</span>
+      <input type="date" name="res_from" value="{{ res_from }}" class="form-control bm-filter-date" aria-label="Từ ngày">
+      <input type="date" name="res_to" value="{{ res_to }}" class="form-control bm-filter-date" aria-label="Đến ngày">
+      <button type="submit" class="btn btn-bm-primary"><i class="bi bi-funnel"></i> Thống kê</button>
+      <a href="{{ url_for('reports.export_residents_excel') }}" class="bm-pill-btn bm-pill-blue ms-md-auto" data-bm-download="Đang xuất báo cáo nhân khẩu...">
+        <i class="bi bi-file-earmark-excel"></i> Xuất Excel nhân khẩu
+      </a>
+    </form>
 
-  <form method="get" class="bm-filter-bar mt-0 no-print">
-    <input type="hidden" name="period" value="{{ selected_month }}">
-    <input type="hidden" name="min_periods" value="{{ min_debt_periods }}">
-    <select name="campaign_id" class="form-select" style="width: 240px;">
-      <option value="">Tất cả các đợt đóng góp</option>
-      {% for c in all_campaigns %}
-        <option value="{{ c.id }}" {{ 'selected' if selected_campaign_id == c.id else '' }}>{{ c.name }}</option>
-      {% endfor %}
-    </select>
-    <input type="date" name="camp_from" value="{{ camp_from }}" class="form-control" style="width: 155px;" title="Từ ngày">
-    <input type="date" name="camp_to" value="{{ camp_to }}" class="form-control" style="width: 155px;" title="Đến ngày">
-    <button type="submit" class="btn btn-light border" style="height: 38px;">Lọc đợt đóng góp</button>
-  </form>
-
-  <div class="table-responsive mb-3">
-    <table class="table bm-table">
-      <thead><tr><th>Tên đợt vận động</th><th>Số hộ tham gia / Tổng hộ</th><th class="text-end">Tổng tiền thu được</th></tr></thead>
-      <tbody>
-        {% for cs in campaign_stats %}
-        <tr>
-          <td class="fw-semibold">{{ cs.campaign.name }}</td>
-          <td>{{ cs.apts_joined }} / {{ cs.total_occupied }} hộ</td>
-          <td class="text-end fw-bold text-success">{{ cs.total_amount|vnd }}</td>
-        </tr>
-        {% else %}
-        <tr><td colspan="3" class="text-center text-muted py-3">Chưa có đợt đóng góp nào.</td></tr>
-        {% endfor %}
-      </tbody>
-      <tfoot>
-        <tr>
-          <th colspan="2" class="text-end">Tổng cộng các đợt đang lọc:</th>
-          <th class="text-end text-success fs-6">{{ campaign_grand_total|vnd }}</th>
-        </tr>
-      </tfoot>
-    </table>
-  </div>
-
-  <h6 class="fw-bold mb-2">Danh sách chi tiết hộ đóng góp ({{ campaign_donations_detail|length }} lượt)</h6>
-  <div class="table-responsive">
-    <table class="table bm-table">
-      <thead>
-        <tr>
-          <th>Số phiếu</th>
-          <th>Tên quỹ</th>
-          <th>Mã căn</th>
-          <th>Người đóng góp</th>
-          <th>Ngày góp</th>
-          <th>Người thu</th>
-          <th class="text-end">Số tiền</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for d in campaign_donations_detail %}
-        <tr>
-          <td class="fw-semibold">{{ d.receipt_no }}</td>
-          <td>{{ d.campaign_name }}</td>
-          <td class="fw-semibold">{{ d.apt_code }}</td>
-          <td>{{ d.owner_name }}</td>
-          <td>{{ d.paid_at|datetime_vn }}</td>
-          <td>{{ d.collector_name }}</td>
-          <td class="text-end fw-bold">{{ d.amount|vnd }}</td>
-        </tr>
-        {% else %}
-        <tr><td colspan="7" class="text-center text-muted py-3">Chưa có hộ nào tham gia trong phạm vi lọc (0 đ).</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-{% endif %}
-
-{% if can_view_residents %}
-<!-- ====================================================================== -->
-<!-- PHẦN 4: BÁO CÁO NHÂN KHẨU NỘP UBND / CÔNG AN PHƯỜNG (US-11 / UC-08)    -->
-<!-- ====================================================================== -->
-<div class="bm-card">
-  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
-    <h5 class="fw-bold mb-0">4. Báo cáo thống kê Nhân khẩu nộp Công an / UBND Phường (US-11)</h5>
-    <a href="{{ url_for('reports.export_residents_excel') }}" class="bm-pill-btn bm-pill-blue no-print">
-      <i class="bi bi-file-earmark-excel"></i> Xuất Excel nhân khẩu (Ghi Audit Log)
-    </a>
-  </div>
-
-  <form method="get" class="bm-filter-bar mt-0 no-print">
-    <input type="hidden" name="period" value="{{ selected_month }}">
-    <span class="small text-muted">Khoảng ngày thống kê quý:</span>
-    <input type="date" name="res_from" value="{{ res_from }}" class="form-control" style="width: 160px;">
-    <input type="date" name="res_to" value="{{ res_to }}" class="form-control" style="width: 160px;">
-    <button type="submit" class="btn btn-light border" style="height: 38px;">Thống kê</button>
-  </form>
-
-  <div class="row g-3">
-    <div class="col-md-4">
-      <div class="border rounded-3 p-3 h-100">
-        <div class="small text-muted">Tổng hộ đang cư trú</div>
-        <div class="fs-4 fw-bold">{{ total_occupied }} hộ</div>
-        <div class="small text-muted mt-2">Tổng nhân khẩu: <strong>{{ total_residents }}</strong> (Nam: {{ male_count }}, Nữ: {{ female_count }})</div>
-        <div class="small text-muted mt-1">Biến động trong kỳ: <strong>{{ changes_in_range }}</strong> lượt</div>
-      </div>
-    </div>
-    <div class="col-md-4">
-      <div class="border rounded-3 p-3 h-100">
-        <div class="small text-muted mb-1">Phân bố theo 4 nhóm tuổi</div>
-        <div class="d-flex justify-content-between small py-1"><span>0 – 5 tuổi:</span><strong>{{ age_groups['0-5'] }}</strong></div>
-        <div class="d-flex justify-content-between small py-1"><span>6 – 17 tuổi:</span><strong>{{ age_groups['6-17'] }}</strong></div>
-        <div class="d-flex justify-content-between small py-1"><span>18 – 60 tuổi:</span><strong>{{ age_groups['18-60'] }}</strong></div>
-        <div class="d-flex justify-content-between small py-1"><span>Trên 60 tuổi:</span><strong>{{ age_groups['>60'] }}</strong></div>
-      </div>
-    </div>
-    <div class="col-md-4">
-      <div class="border rounded-3 p-3 h-100">
-        <div class="small text-muted mb-1">Tạm trú / Tạm vắng trong kỳ</div>
-        <div class="d-flex justify-content-between py-1"><span>Tạm trú:</span><strong>{{ temp_res_count }}</strong></div>
-        <div class="d-flex justify-content-between py-1"><span>Tạm vắng:</span><strong>{{ temp_abs_count }}</strong></div>
+    <div class="bm-card">
+      <h5 class="fw-bold mb-3">Thống kê nhân khẩu nộp Công an / UBND Phường</h5>
+      <div class="row g-3">
+        <div class="col-12 col-md-4">
+          <div class="border rounded-3 p-3 h-100">
+            <div class="small text-muted">Tổng hộ đang cư trú</div>
+            <div class="fs-4 fw-bold">{{ total_occupied }} hộ</div>
+            <div class="small text-muted mt-2">Tổng nhân khẩu: <strong>{{ total_residents }}</strong> (Nam: {{ male_count }}, Nữ: {{ female_count }})</div>
+            <div class="small text-muted mt-1">Biến động trong kỳ: <strong>{{ changes_in_range }}</strong> lượt</div>
+          </div>
+        </div>
+        <div class="col-12 col-md-4">
+          <div class="border rounded-3 p-3 h-100">
+            <div class="small text-muted mb-1">Phân bố theo 4 nhóm tuổi</div>
+            <div class="d-flex justify-content-between small py-1"><span>0 – 5 tuổi:</span><strong>{{ age_groups['0-5'] }}</strong></div>
+            <div class="d-flex justify-content-between small py-1"><span>6 – 17 tuổi:</span><strong>{{ age_groups['6-17'] }}</strong></div>
+            <div class="d-flex justify-content-between small py-1"><span>18 – 60 tuổi:</span><strong>{{ age_groups['18-60'] }}</strong></div>
+            <div class="d-flex justify-content-between small py-1"><span>Trên 60 tuổi:</span><strong>{{ age_groups['>60'] }}</strong></div>
+          </div>
+        </div>
+        <div class="col-12 col-md-4">
+          <div class="border rounded-3 p-3 h-100">
+            <div class="small text-muted mb-1">Tạm trú / Tạm vắng trong kỳ</div>
+            <div class="d-flex justify-content-between py-1"><span>Tạm trú:</span><strong>{{ temp_res_count }}</strong></div>
+            <div class="d-flex justify-content-between py-1"><span>Tạm vắng:</span><strong>{{ temp_abs_count }}</strong></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
+  {% endif %}
 </div>
-{% endif %}
 {% endblock %}

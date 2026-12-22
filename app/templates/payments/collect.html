@@ -1,295 +1,363 @@
 {% extends "base.html" %}
-{% block title %}Quầy Thu phí & Tra cứu — BlueMoon{% endblock %}
+{% from "macros.html" import empty_state %}
+{% block title %}{{ 'Quầy thu phí' if can_collect else 'Tra cứu công nợ' }} — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="mb-3">
-  <h1 class="bm-page-title">
-    {{ 'Quầy Tra cứu, Thu phí & Gạch nợ ≤ 2s (SCR-08)' if can_collect else 'Tra cứu Công nợ & Đối soát Phiếu thu (SCR-08)' }}
-  </h1>
-  <div class="bm-page-subtitle">Tìm theo số căn hộ hoặc tên chủ hộ không dấu · Phân bổ FIFO từ kỳ cũ nhất</div>
-</div>
-
-<form method="get" class="bm-filter-bar">
-  <div style="flex: 1; max-width: 380px;">
-    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Gõ mã căn (12A05) hoặc tên không dấu (do quang khai)...">
+<div id="bmCollectDesk">
+  <div class="bm-page-header">
+    <div>
+      <h1 class="bm-page-title">{{ 'Quầy thu phí' if can_collect else 'Tra cứu công nợ' }}</h1>
+      <div class="bm-page-subtitle">Tìm nhanh theo mã căn hộ hoặc tên chủ hộ không dấu · Tự động gạch nợ theo thứ tự từ kỳ cũ nhất</div>
+    </div>
+    {% if not can_collect %}
+      <span class="bm-badge bm-badge-blue">Chỉ xem</span>
+    {% endif %}
   </div>
-  <button type="submit" class="btn btn-bm-primary"><i class="bi bi-search"></i> Tra cứu</button>
-  {% if q %}
-    <a href="{{ url_for('payments.collect') }}" class="btn btn-light border" style="height: 38px;">Xóa lọc</a>
-  {% endif %}
-</form>
 
-<div class="row g-4">
-  <div class="col-12 col-lg-4">
-    <div class="bm-card">
-      <h6 class="fw-bold mb-3">Danh sách căn hộ ({{ matched_apts|length }})</h6>
-      <div class="list-group list-group-flush" style="max-height: 480px; overflow-y: auto;">
-        {% for a in matched_apts %}
-        <a href="{{ url_for('payments.collect', apt_id=a.id, q=q) }}"
-           class="list-group-item list-group-item-action d-flex justify-content-between align-items-center {{ 'active' if selected_apt and selected_apt.id == a.id else '' }}">
-          <div>
-            <div class="fw-semibold">{{ a.code }} · {{ a.current_owner_name or 'Căn trống' }}</div>
-            <div class="small {{ 'text-white-50' if selected_apt and selected_apt.id == a.id else 'text-muted' }}">
-              Tầng {{ a.floor }} · {{ a.area_m2 }} m²
-            </div>
-          </div>
-          {% if a.total_debt > 0 %}
-            <span class="badge {{ 'bg-white text-danger' if selected_apt and selected_apt.id == a.id else 'bg-danger-subtle text-danger' }}">
-              {{ a.total_debt|vnd }}
-            </span>
-          {% else %}
-            <span class="badge {{ 'bg-white text-success' if selected_apt and selected_apt.id == a.id else 'bg-success-subtle text-success' }}">Đủ</span>
-          {% endif %}
-        </a>
-        {% else %}
-        <div class="text-muted py-4 text-center">
-          {% if short_query_warning %}
-            Vui lòng nhập từ 2 ký tự trở lên để tìm kiếm.
-          {% else %}
-            <strong>Không tìm thấy căn hộ</strong> phù hợp với từ khóa "{{ q }}".
-          {% endif %}
+  <form method="get" class="bm-filter-bar">
+    <div class="bm-filter-search" style="max-width: 400px;">
+      <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Nhập mã căn (12A05) hoặc tên không dấu...">
+    </div>
+    <button type="submit" class="btn btn-bm-primary"><i class="bi bi-search"></i> Tra cứu</button>
+    {% if q %}
+      <a href="{{ url_for('payments.collect') }}" class="btn btn-bm-secondary">Xóa lọc</a>
+    {% endif %}
+  </form>
+
+  <div class="row g-4">
+    <!-- Cột trái: Danh sách căn hộ -->
+    <div class="col-12 col-lg-4">
+      <div class="bm-card p-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h6 class="fw-bold mb-0">Danh sách căn hộ (<span id="bmAptVisibleCount">{{ matched_apts|length }}</span>)</h6>
         </div>
-        {% endfor %}
+        {% if matched_apts %}
+        <div class="btn-group btn-group-sm w-100 mb-3" role="group" aria-label="Lọc trạng thái công nợ căn hộ">
+          <button type="button" class="btn btn-outline-secondary active" data-bm-apt-filter="all">Tất cả</button>
+          <button type="button" class="btn btn-outline-danger" data-bm-apt-filter="debt">Còn nợ</button>
+          <button type="button" class="btn btn-outline-success" data-bm-apt-filter="paid">Đã đủ</button>
+        </div>
+        {% endif %}
+
+        <div class="list-group list-group-flush bm-apt-list">
+          {% for a in matched_apts %}
+          {% set is_selected = selected_apt and selected_apt.id == a.id %}
+          <a href="{{ url_for('payments.collect', apt_id=a.id, q=q) }}"
+             data-bm-apt-item="1"
+             data-bm-apt-debt="{{ a.total_debt }}"
+             class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2 {{ 'active' if is_selected else '' }}">
+            <div class="min-w-0">
+              <div class="fw-semibold text-truncate">{{ a.code }} · {{ a.current_owner_name or 'Căn trống' }}</div>
+              <div class="small {{ 'text-white-50' if is_selected else 'text-muted' }}">
+                Tầng {{ a.floor }} · {{ a.area_m2 }} m²
+              </div>
+            </div>
+            {% if a.total_debt > 0 %}
+              <span class="badge text-nowrap {{ 'bg-white text-danger' if is_selected else 'bg-danger-subtle text-danger' }}">
+                {{ a.total_debt|vnd }}
+              </span>
+            {% else %}
+              <span class="badge text-nowrap {{ 'bg-white text-success' if is_selected else 'bg-success-subtle text-success' }}">Đủ</span>
+            {% endif %}
+          </a>
+          {% else %}
+            {% if short_query_warning %}
+              {{ empty_state('bi-search', 'Từ khóa quá ngắn', 'Vui lòng nhập từ 2 ký tự trở lên để tra cứu căn hộ hoặc tên chủ hộ.') }}
+            {% else %}
+              {{ empty_state('bi-building-slash', 'Không tìm thấy căn hộ', 'Không có căn hộ phù hợp với từ khóa "' ~ q ~ '".', 'Xem tất cả căn hộ', url_for('payments.collect')) }}
+            {% endif %}
+          {% endfor %}
+        </div>
       </div>
     </div>
-  </div>
 
-  <div class="col-12 col-lg-8">
-    {% if selected_apt %}
-      <div class="bm-card mb-4">
-        <div class="d-flex justify-content-between align-items-start mb-3">
-          <div>
-            <h5 class="fw-bold mb-1">Căn hộ {{ selected_apt.code }} — {{ selected_apt.current_owner_name or 'Trống' }}</h5>
-            <div class="small text-muted">Tầng {{ selected_apt.floor }} · SĐT: {{ selected_apt.phone or '—' }} · Tổng phải nộp: <strong class="text-danger">{{ selected_apt.total_debt|vnd }}</strong></div>
+    <!-- Cột phải: Chi tiết công nợ & Thu phí -->
+    <div class="col-12 col-lg-8">
+      {% if selected_apt %}
+        <div class="bm-card mb-4">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+            <div>
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <h5 class="fw-bold mb-0">Căn hộ {{ selected_apt.code }} — {{ selected_apt.current_owner_name or 'Căn trống' }}</h5>
+                <span class="bm-badge bm-badge-blue">{{ selected_apt.unit_type|status_label }}</span>
+              </div>
+              <div class="small text-muted mt-1">
+                Tầng {{ selected_apt.floor }} · {{ selected_apt.area_m2 }} m² · SĐT: {{ selected_apt.phone or '—' }}
+              </div>
+            </div>
+            <div class="text-sm-end">
+              <div class="small text-muted">Tổng công nợ hiện tại</div>
+              <div class="fs-4 fw-bold {{ 'text-danger' if selected_apt.total_debt > 0 else 'text-success' }}">
+                {{ selected_apt.total_debt|vnd }}
+              </div>
+            </div>
           </div>
-          <span class="bm-badge bm-badge-blue">{{ selected_apt.unit_type|status_label }}</span>
-        </div>
 
-        {% if not can_collect %}
-        <div class="alert alert-info border small py-2 mb-3">
-          <i class="bi bi-shield-check me-1"></i>
-          <strong>Chế độ tra cứu & đối soát (Bất kiêm nhiệm):</strong> Chỉ vai trò <strong>Thủ quỹ (Thu ngân)</strong> trực tiếp thu tiền và lập phiếu thu tại quầy.
-        </div>
-        {% endif %}
+          {% if not can_collect %}
+          <div class="alert alert-info border small py-2 mb-3 d-flex align-items-center gap-2">
+            <i class="bi bi-shield-check"></i>
+            <span>Chế độ tra cứu và đối soát: chỉ <strong>Thủ quỹ</strong> có quyền thu tiền và lập phiếu thu tại quầy.</span>
+          </div>
+          {% endif %}
 
-        {% if can_collect %}
-        <ul class="nav nav-pills mb-3" role="tablist">
-          <li class="nav-item">
-            <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#tabMandatory" type="button">
-              Thu phí bắt buộc (FIFO)
-            </button>
-          </li>
-          <li class="nav-item" id="voluntary">
-            <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tabVoluntary" type="button">
-              Đóng góp tự nguyện
-            </button>
-          </li>
-        </ul>
-        {% endif %}
+          {% if can_collect %}
+          <ul class="nav bm-tabs-scroll" role="tablist">
+            <li class="nav-item">
+              <button id="btnTabMandatory" class="nav-link active" data-bs-toggle="pill" data-bs-target="#tabMandatory" type="button" role="tab">
+                <i class="bi bi-cash-stack me-1"></i> Thu phí bắt buộc
+              </button>
+            </li>
+            <li class="nav-item" id="voluntary">
+              <button id="btnTabVoluntary" class="nav-link" data-bs-toggle="pill" data-bs-target="#tabVoluntary" type="button" role="tab">
+                <i class="bi bi-heart me-1"></i> Đóng góp tự nguyện
+              </button>
+            </li>
+          </ul>
+          {% endif %}
 
-        <div class="tab-content">
-          <div class="tab-pane fade show active" id="tabMandatory">
-            {% if unpaid_invoices %}
-              <div class="d-flex flex-wrap gap-2 mb-3 small">
-                <span class="bm-badge bm-badge-gray">Phí căn hộ: {{ debt_breakdown.standard|vnd }}</span>
-                <span class="bm-badge bm-badge-blue">Phí gửi xe: {{ debt_breakdown.parking|vnd }}</span>
-                <span class="bm-badge bm-badge-purple">Điện/Nước/Internet: {{ debt_breakdown.utility|vnd }}</span>
-              </div>
-              <div class="table-responsive mb-3">
-                <table class="table bm-table">
-                  <thead>
-                    <tr>
-                      <th>Kỳ thu</th>
-                      <th>Khoản thu / Chi tiết</th>
-                      <th class="text-end">Phải thu</th>
-                      <th class="text-end">Đã nộp</th>
-                      <th class="text-end">Còn thiếu</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {% for inv in unpaid_invoices %}
-                    <tr>
-                      <td class="fw-semibold">{{ inv.billing_period.period_month|period_vn }}</td>
-                      <td>
-                        <div class="fw-medium">
-                          {{ inv.fee_type.name }}
-                          {% if inv.fee_type.fee_category == 'PARKING' %}
-                            <span class="bm-badge bm-badge-blue ms-1">Gửi xe</span>
-                          {% elif inv.fee_type.fee_category == 'UTILITY' %}
-                            <span class="bm-badge bm-badge-purple ms-1">Tiện ích</span>
+          <div class="tab-content">
+            <!-- Tab Thu phí bắt buộc -->
+            <div class="tab-pane fade show active" id="tabMandatory">
+              {% if unpaid_invoices %}
+                <div class="d-flex flex-wrap gap-2 mb-3 small">
+                  <span class="bm-badge bm-badge-gray">Phí căn hộ: {{ debt_breakdown.standard|vnd }}</span>
+                  <span class="bm-badge bm-badge-blue">Phí gửi xe: {{ debt_breakdown.parking|vnd }}</span>
+                  <span class="bm-badge bm-badge-purple">Điện · Nước · Internet: {{ debt_breakdown.utility|vnd }}</span>
+                </div>
+
+                <div class="table-responsive mb-3">
+                  <table class="table bm-table">
+                    <thead>
+                      <tr>
+                        <th>Kỳ thu</th>
+                        <th>Khoản thu / Chi tiết</th>
+                        <th class="text-end">Phải thu</th>
+                        <th class="text-end">Đã nộp</th>
+                        <th class="text-end">Còn thiếu</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for inv in unpaid_invoices %}
+                      <tr>
+                        <td class="fw-semibold text-nowrap">{{ inv.billing_period.period_month|period_vn }}</td>
+                        <td>
+                          <div class="fw-medium">
+                            {{ inv.fee_type.name }}
+                            {% if inv.fee_type.fee_category == 'PARKING' %}
+                              <span class="bm-badge bm-badge-blue ms-1">Gửi xe</span>
+                            {% elif inv.fee_type.fee_category == 'UTILITY' %}
+                              <span class="bm-badge bm-badge-purple ms-1">Tiện ích</span>
+                            {% endif %}
+                          </div>
+                          {% if inv.description_snapshot %}
+                            <div class="small text-muted">{{ inv.description_snapshot }}</div>
                           {% endif %}
-                        </div>
-                        {% if inv.description_snapshot %}
-                          <div class="small text-muted">{{ inv.description_snapshot }}</div>
-                        {% endif %}
-                      </td>
-                      <td class="text-end">{{ inv.amount_due|vnd }}</td>
-                      <td class="text-end text-success">{{ inv.amount_paid|vnd }}</td>
-                      <td class="text-end text-danger fw-bold">{{ inv.remaining_amount|vnd }}</td>
-                    </tr>
-                    {% endfor %}
-                  </tbody>
-                </table>
-              </div>
+                        </td>
+                        <td class="text-end text-nowrap">{{ inv.amount_due|vnd }}</td>
+                        <td class="text-end text-success text-nowrap">{{ inv.amount_paid|vnd }}</td>
+                        <td class="text-end text-danger fw-bold text-nowrap">{{ inv.remaining_amount|vnd }}</td>
+                      </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
 
-              {% if can_collect %}
-              <form method="post" class="border-top pt-3">
+                {% if can_collect %}
+                <form id="bmMandatoryPayForm"
+                      method="post"
+                      class="border-top pt-3"
+                      data-total-debt="{{ selected_apt.total_debt }}"
+                      data-apt-code="{{ selected_apt.code }}"
+                      data-bm-confirm="Kiểm tra kỹ thông tin giao dịch bên dưới trước khi lập phiếu thu:"
+                      data-bm-confirm-title="Xác nhận thu phí & lập phiếu thu"
+                      data-bm-confirm-label="Xác nhận & Lập phiếu">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="apartment_id" value="{{ selected_apt.id }}">
+                  <input type="hidden" name="pay_mode" value="mandatory">
+                  <input type="hidden" name="invoice_versions" value="{{ version_token }}">
+
+                  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <span class="small fw-semibold text-muted">Chọn nhanh số tiền thu:</span>
+                    <div class="d-flex flex-wrap gap-2">
+                      <button type="button" class="bm-pill-btn bm-pill-mint py-1 px-2" data-bm-quick-amount="{{ selected_apt.total_debt }}">
+                        Thu đủ ({{ selected_apt.total_debt|vnd }})
+                      </button>
+                      {% if oldest_period_debt > 0 and oldest_period_debt < selected_apt.total_debt %}
+                      <button type="button" class="bm-pill-btn bm-pill-blue py-1 px-2" data-bm-quick-amount="{{ oldest_period_debt }}">
+                        Kỳ {{ oldest_period_month|period_vn }} ({{ oldest_period_debt|vnd }})
+                      </button>
+                      {% endif %}
+                    </div>
+                  </div>
+
+                  <div class="row g-3">
+                    <div class="col-12 col-md-6">
+                      <label for="bmMandatoryAmount" class="form-label fw-medium">Số tiền thu (tối đa {{ selected_apt.total_debt|vnd }})</label>
+                      <input id="bmMandatoryAmount" type="text" name="amount" class="form-control fw-bold" value="{{ selected_apt.total_debt }}" placeholder="VD: 500000 hoặc 500.000" required>
+                    </div>
+                    <div class="col-12 col-md-6">
+                      <label class="form-label fw-medium">Người nộp tiền</label>
+                      <input type="text" name="payer_name" class="form-control" value="{{ selected_apt.current_owner_name }}" required>
+                    </div>
+                    <div class="col-12 col-md-4">
+                      <label class="form-label fw-medium">Hình thức thanh toán</label>
+                      <select name="method" class="form-select" data-bm-method-select="bankRefMandatory">
+                        <option value="CASH">Tiền mặt</option>
+                        <option value="TRANSFER">Chuyển khoản</option>
+                      </select>
+                    </div>
+                    <div class="col-12 col-md-4">
+                      <label for="bankRefMandatory" class="form-label fw-medium">
+                        Mã GD ngân hàng <span id="bankRefMandatoryReq" class="text-danger d-none">*</span>
+                      </label>
+                      <input type="text" id="bankRefMandatory" name="bank_ref" class="form-control" placeholder="Bắt buộc khi chuyển khoản">
+                    </div>
+                    <div class="col-12 col-md-4">
+                      <label class="form-label fw-medium">Ghi chú</label>
+                      <input type="text" name="note" class="form-control" placeholder="Thu phí định kỳ">
+                    </div>
+                  </div>
+
+                  <div id="bmFifoPreview" class="bm-fifo-preview mt-3"></div>
+
+                  <div class="mt-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <span class="small text-muted"><i class="bi bi-info-circle me-1"></i>Phân bổ tự động từ kỳ cũ nhất đến mới nhất.</span>
+                    <button id="bmMandatorySubmitBtn" type="submit" class="btn btn-bm-primary" style="height: 42px;" data-bm-loading-text="Đang lập phiếu...">
+                      <i class="bi bi-check2-circle"></i> Xác nhận thu &amp; In phiếu
+                    </button>
+                  </div>
+                </form>
+                {% endif %}
+              {% else %}
+                <div class="bm-empty-state py-4">
+                  <div class="bm-empty-icon text-success" style="background: var(--bm-success-soft);"><i class="bi bi-check-circle"></i></div>
+                  <div class="bm-empty-title text-success">Không còn khoản phải nộp</div>
+                  <div class="bm-empty-desc">Căn hộ {{ selected_apt.code }} đã thanh toán đủ toàn bộ phí bắt buộc.</div>
+                </div>
+              {% endif %}
+            </div>
+
+            <!-- Tab Đóng góp tự nguyện -->
+            {% if can_collect %}
+            <div class="tab-pane fade" id="tabVoluntary">
+              <form method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="apartment_id" value="{{ selected_apt.id }}">
-                <input type="hidden" name="pay_mode" value="mandatory">
-                <input type="hidden" name="invoice_versions" value="{{ version_token }}">
+                <input type="hidden" name="pay_mode" value="voluntary">
 
-                <div class="row g-3">
-                  <div class="col-md-6">
-                    <label class="form-label fw-medium">Số tiền thu (0 &lt; tiền ≤ {{ selected_apt.total_debt|vnd }})</label>
-                    <input type="text" name="amount" class="form-control" value="{{ selected_apt.total_debt }}" placeholder="VD: 500000 hoặc 500.000" required>
+                <div class="mb-3">
+                  {% for c in active_campaigns %}
+                  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 border rounded-3 p-3 mb-2">
+                    <div class="form-check mb-0">
+                      <input class="form-check-input" type="checkbox" name="campaign_id" value="{{ c.id }}" id="camp{{ c.id }}" checked>
+                      <label class="form-check-label fw-semibold" for="camp{{ c.id }}">{{ c.name }}</label>
+                      <div class="small text-muted">
+                        Hạn: {{ c.end_date|date_vn if c.end_date else 'Không thời hạn' }}
+                      </div>
+                    </div>
+                    <div style="width: 200px; max-width: 100%;">
+                      <input type="text" name="camp_amount_{{ c.id }}" class="form-control form-control-sm" placeholder="Số tiền đóng góp (đ)">
+                    </div>
                   </div>
-                  <div class="col-md-6">
-                    <label class="form-label fw-medium">Họ tên người nộp tiền</label>
+                  {% else %}
+                    {{ empty_state('bi-heart', 'Chưa có đợt đóng góp đang mở', 'Hiện không có quỹ tự nguyện nào trong thời gian vận động.') }}
+                  {% endfor %}
+                </div>
+
+                {% if active_campaigns %}
+                <div class="row g-3 mb-3">
+                  <div class="col-12 col-md-4">
+                    <label class="form-label fw-medium">Người nộp</label>
                     <input type="text" name="payer_name" class="form-control" value="{{ selected_apt.current_owner_name }}" required>
                   </div>
-                  <div class="col-md-4">
-                    <label class="form-label fw-medium">Hình thức thanh toán</label>
-                    <select name="method" class="form-select" onchange="document.getElementById('bankRefMandatory').required = (this.value === 'TRANSFER')">
+                  <div class="col-12 col-md-4">
+                    <label class="form-label fw-medium">Hình thức</label>
+                    <select name="method" class="form-select" data-bm-method-select="bankRefVoluntary">
                       <option value="CASH">Tiền mặt</option>
                       <option value="TRANSFER">Chuyển khoản</option>
                     </select>
                   </div>
-                  <div class="col-md-4">
-                    <label class="form-label fw-medium">Mã GD ngân hàng (bắt buộc nếu CK)</label>
-                    <input type="text" id="bankRefMandatory" name="bank_ref" class="form-control" placeholder="VD: VCB-123456">
-                  </div>
-                  <div class="col-md-4">
-                    <label class="form-label fw-medium">Ghi chú</label>
-                    <input type="text" name="note" class="form-control" placeholder="Thu phí dịch vụ & quản lý">
+                  <div class="col-12 col-md-4">
+                    <label for="bankRefVoluntary" class="form-label fw-medium">
+                      Mã GD ngân hàng <span id="bankRefVoluntaryReq" class="text-danger d-none">*</span>
+                    </label>
+                    <input type="text" id="bankRefVoluntary" name="bank_ref" class="form-control" placeholder="Bắt buộc khi chuyển khoản">
                   </div>
                 </div>
-                <div class="mt-3">
-                  <button type="submit" class="btn btn-bm-primary" style="height: 42px;">
-                    <i class="bi bi-check2-circle"></i> Xác nhận Thu & In phiếu thu
-                  </button>
-                </div>
+                <button type="submit" class="btn btn-bm-primary" style="height: 42px;" data-bm-loading-text="Đang ghi nhận...">
+                  <i class="bi bi-heart"></i> Ghi nhận đóng góp &amp; In phiếu
+                </button>
+                {% endif %}
               </form>
-              {% endif %}
-            {% else %}
-              <div class="text-center py-4 text-success">
-                <i class="bi bi-check-circle fs-3 d-block mb-1"></i>
-                <strong>Không còn khoản phải nộp</strong> — Căn hộ đã đóng đủ toàn bộ phí bắt buộc.
-              </div>
+            </div>
             {% endif %}
           </div>
-
-          {% if can_collect %}
-          <div class="tab-pane fade" id="tabVoluntary">
-            <form method="post">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="apartment_id" value="{{ selected_apt.id }}">
-              <input type="hidden" name="pay_mode" value="voluntary">
-
-              <div class="mb-3">
-                {% for c in active_campaigns %}
-                <div class="d-flex align-items-center justify-content-between border rounded-3 p-3 mb-2">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" name="campaign_id" value="{{ c.id }}" id="camp{{ c.id }}" checked>
-                    <label class="form-check-label fw-semibold" for="camp{{ c.id }}">{{ c.name }}</label>
-                  </div>
-                  <div style="width: 190px;">
-                    <input type="text" name="camp_amount_{{ c.id }}" class="form-control form-control-sm" placeholder="Số tiền tùy tâm (đ)">
-                  </div>
-                </div>
-                {% else %}
-                <div class="text-muted">Hiện chưa có đợt đóng góp tự nguyện nào đang trong thời hạn mở.</div>
-                {% endfor %}
-              </div>
-
-              {% if active_campaigns %}
-              <div class="row g-3 mb-3">
-                <div class="col-md-4">
-                  <label class="form-label fw-medium">Người nộp</label>
-                  <input type="text" name="payer_name" class="form-control" value="{{ selected_apt.current_owner_name }}" required>
-                </div>
-                <div class="col-md-4">
-                  <label class="form-label fw-medium">Hình thức</label>
-                  <select name="method" class="form-select">
-                    <option value="CASH">Tiền mặt</option>
-                    <option value="TRANSFER">Chuyển khoản</option>
-                  </select>
-                </div>
-                <div class="col-md-4">
-                  <label class="form-label fw-medium">Mã GD ngân hàng (nếu CK)</label>
-                  <input type="text" name="bank_ref" class="form-control">
-                </div>
-              </div>
-              <button type="submit" class="btn btn-bm-primary" style="height: 42px;">
-                <i class="bi bi-heart"></i> Ghi nhận đóng góp & In phiếu
-              </button>
-              {% endif %}
-            </form>
-          </div>
-          {% endif %}
         </div>
-      </div>
-    {% else %}
-      <div class="bm-card text-center py-5 text-muted mb-4">
-        <i class="bi bi-arrow-left-circle fs-2 d-block mb-2"></i>
-        Vui lòng chọn một căn hộ ở danh sách bên trái để xem công nợ.
-      </div>
-    {% endif %}
+      {% else %}
+        <div class="bm-card mb-4">
+          {{ empty_state('bi-arrow-left-circle', 'Chọn một căn hộ để bắt đầu', 'Nhấn vào căn hộ ở danh sách bên trái hoặc gõ mã căn hộ vào ô tra cứu ở trên để xem chi tiết công nợ.') }}
+        </div>
+      {% endif %}
 
-    <div class="bm-card">
-      <h6 class="fw-bold mb-3">Phiếu thu đã lập gần đây (Lịch sử giao dịch)</h6>
-      <div class="table-responsive">
-        <table class="table bm-table">
-          <thead>
-            <tr>
-              <th>Số phiếu</th>
-              <th>Căn hộ / Người nộp</th>
-              <th>Chi tiết các khoản, kỳ &amp; số tiền</th>
-              <th class="text-end">Tổng tiền</th>
-              <th>Trạng thái</th>
-              <th class="text-end">Phiếu thu</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for p in recent_payments %}
-            <tr>
-              <td class="fw-semibold text-nowrap">
-                <div>{{ p.receipt_no }}</div>
-                <div class="small text-muted">{{ p.paid_at|datetime_vn }}</div>
-              </td>
-              <td>{{ p.apartment.code }} · {{ p.payer_name or p.apartment.current_owner_name }}</td>
-              <td class="small">
-                {% for a in p.allocations.all() %}
-                  <div>
-                    {% if a.invoice %}
-                      <strong>{{ a.invoice.fee_type.name }}</strong>
-                      ({{ a.invoice.billing_period.period_month|period_vn }}):
-                      {{ a.allocated_amount|vnd }}
-                    {% elif a.campaign %}
-                      <strong>{{ a.campaign.name }}</strong> (Tự nguyện): {{ a.allocated_amount|vnd }}
-                    {% endif %}
-                  </div>
-                {% endfor %}
-              </td>
-              <td class="text-end fw-bold text-nowrap">{{ p.total_amount|vnd }}</td>
-              <td>
-                {% if p.is_adjusted %}
-                  <span class="bm-badge bm-badge-amber">ĐÃ ĐIỀU CHỈNH</span>
-                {% else %}
-                  <span class="bm-badge bm-badge-green">Hợp lệ</span>
-                {% endif %}
-              </td>
-              <td class="text-end text-nowrap">
-                <a href="{{ url_for('payments.receipt', payment_id=p.id, reprint=1) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
-                  <i class="bi bi-printer"></i> In bản sao
-                </a>
-              </td>
-            </tr>
-            {% else %}
-            <tr><td colspan="6" class="text-center text-muted py-3">Chưa có giao dịch nào.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
+      <div class="bm-card">
+        <h6 class="fw-bold mb-3">Giao dịch thu phí gần đây</h6>
+        <div class="table-responsive">
+          <table class="table bm-table">
+            <thead>
+              <tr>
+                <th>Số phiếu</th>
+                <th>Căn hộ / Người nộp</th>
+                <th>Chi tiết khoản thu</th>
+                <th class="text-end">Tổng tiền</th>
+                <th>Trạng thái</th>
+                <th class="text-end">Phiếu thu</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in recent_payments %}
+              <tr>
+                <td class="fw-semibold text-nowrap">
+                  <div>{{ p.receipt_no }}</div>
+                  <div class="small text-muted">{{ p.paid_at|datetime_vn }}</div>
+                </td>
+                <td>{{ p.apartment.code }} · {{ p.payer_name or p.apartment.current_owner_name }}</td>
+                <td class="small">
+                  {% for a in p.allocations.all() %}
+                    <div>
+                      {% if a.invoice %}
+                        <strong>{{ a.invoice.fee_type.name }}</strong>
+                        ({{ a.invoice.billing_period.period_month|period_vn }}):
+                        {{ a.allocated_amount|vnd }}
+                      {% elif a.campaign %}
+                        <strong>{{ a.campaign.name }}</strong> (Tự nguyện): {{ a.allocated_amount|vnd }}
+                      {% endif %}
+                    </div>
+                  {% endfor %}
+                </td>
+                <td class="text-end fw-bold text-nowrap">{{ p.total_amount|vnd }}</td>
+                <td>
+                  {% if p.is_adjusted %}
+                    <span class="bm-badge bm-badge-amber">Đã điều chỉnh</span>
+                  {% else %}
+                    <span class="bm-badge bm-badge-green">Hợp lệ</span>
+                  {% endif %}
+                </td>
+                <td class="text-end text-nowrap">
+                  <a href="{{ url_for('payments.receipt', payment_id=p.id, reprint=1) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
+                    <i class="bi bi-printer"></i> In bản sao
+                  </a>
+                </td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="6" class="p-0">
+                  {{ empty_state('bi-receipt', 'Chưa có giao dịch nào', 'Các phiếu thu đã lập sẽ được liệt kê tại đây để tra cứu và in lại.') }}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>

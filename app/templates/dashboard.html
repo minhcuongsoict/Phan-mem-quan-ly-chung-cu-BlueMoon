@@ -1,38 +1,56 @@
 {% extends "base.html" %}
-{% from "macros.html" import kpi_card %}
+{% from "macros.html" import empty_state, kpi_card %}
 {% block title %}Tổng quan — BlueMoon{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+<div class="bm-page-header">
   <div>
     <h1 class="bm-page-title">Tổng quan chung cư</h1>
-    <div class="bm-page-subtitle">Hôm nay {{ today_vn }} · Xin chào {{ current_user.full_name }} ({{ current_user.role_label }})</div>
+    <div class="bm-page-subtitle">
+      Hôm nay {{ today_vn }} · Xin chào <strong>{{ current_user.full_name }}</strong>
+      <span class="bm-badge bm-badge-blue ms-1">{{ current_user.role_label }}</span>
+    </div>
   </div>
-  {% if current_user.role == 'TREASURER' %}
-    <a href="{{ url_for('payments.collect') }}" class="btn btn-bm-primary">
-      <i class="bi bi-cash-coin"></i> Mở quầy thu phí
-    </a>
-  {% elif current_user.role == 'ACCOUNTANT' %}
-    <a href="{{ url_for('payments.adjustments') }}" class="btn btn-bm-primary">
-      <i class="bi bi-sliders"></i> Đối soát & Điều chỉnh
-    </a>
-  {% elif current_user.role == 'ADMIN' %}
-    <a href="{{ url_for('payments.adjustments', tab='audit') }}" class="btn btn-bm-primary">
-      <i class="bi bi-journal-check"></i> Giám sát Nhật ký (Audit Log)
-    </a>
-  {% else %}
-    <a href="{{ url_for('residents.apartments') }}" class="btn btn-bm-primary">
-      <i class="bi bi-buildings"></i> Quản lý căn hộ 30 tầng
-    </a>
-  {% endif %}
+  <div class="d-flex flex-wrap gap-2">
+    {% if current_user.role == 'TREASURER' %}
+      <a href="{{ url_for('payments.collect') }}" class="btn btn-bm-primary">
+        <i class="bi bi-cash-coin"></i> Mở quầy thu phí
+      </a>
+      <a href="{{ url_for('fees.campaigns') }}" class="btn btn-bm-secondary">
+        <i class="bi bi-heart"></i> Đóng góp tự nguyện
+      </a>
+    {% elif current_user.role == 'ACCOUNTANT' %}
+      <a href="{{ url_for('fees.billing_periods') }}" class="btn btn-bm-primary">
+        <i class="bi bi-calendar3"></i> Kỳ thu &amp; Thông báo
+      </a>
+      <a href="{{ url_for('payments.adjustments') }}" class="btn btn-bm-secondary">
+        <i class="bi bi-sliders"></i> Điều chỉnh &amp; Nhật ký
+      </a>
+    {% elif current_user.role == 'ADMIN' %}
+      <a href="{{ url_for('reports.index') }}" class="btn btn-bm-primary">
+        <i class="bi bi-bar-chart"></i> Báo cáo &amp; Thống kê
+      </a>
+      <a href="{{ url_for('payments.adjustments', tab='audit') }}" class="btn btn-bm-secondary">
+        <i class="bi bi-journal-check"></i> Nhật ký hệ thống
+      </a>
+    {% else %}
+      <a href="{{ url_for('residents.apartments') }}" class="btn btn-bm-primary">
+        <i class="bi bi-buildings"></i> Căn hộ
+      </a>
+      <a href="{{ url_for('residents.vehicles') }}" class="btn btn-bm-secondary">
+        <i class="bi bi-car-front"></i> Phương tiện gửi xe
+      </a>
+    {% endif %}
+  </div>
 </div>
 
+<!-- 4 KPI chính -->
 <div class="row g-3 mb-4">
   <div class="col-12 col-sm-6 col-xl-3">
-    {{ kpi_card("Căn hộ đang ở", occupied_apts ~ " / " ~ total_apts, "Tổng số căn hộ / Kiot / Penthouse", "bi-buildings", "text-primary") }}
+    {{ kpi_card("Căn hộ đang ở", occupied_apts ~ " / " ~ total_apts, "Tổng số căn hộ, kiot, penthouse", "bi-buildings", "text-primary") }}
   </div>
   <div class="col-12 col-sm-6 col-xl-3">
-    {{ kpi_card("Nhân khẩu hiện diện", active_residents, "Thường trú, tạm trú & tạm vắng", "bi-people", "text-success") }}
+    {{ kpi_card("Nhân khẩu hiện diện", active_residents, "Thường trú, tạm trú và tạm vắng", "bi-people", "text-success") }}
   </div>
   <div class="col-12 col-sm-6 col-xl-3">
     {% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
@@ -43,98 +61,179 @@
   </div>
   <div class="col-12 col-sm-6 col-xl-3">
     {% if latest_period and current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
-      {{ kpi_card("Kỳ " ~ latest_period.period_month|period_vn, period_paid|vnd, "Trên tổng phải thu " ~ period_due|vnd, "bi-calendar-check", "text-info") }}
+      {{ kpi_card("Kỳ " ~ latest_period.period_month|period_vn, period_paid|vnd, "Trên tổng phải thu " ~ period_due|vnd, "bi-calendar-check", "text-primary", period_rate) }}
     {% else %}
       {{ kpi_card("Đợt đóng góp đang mở", active_campaigns|length, "Các quỹ vận động tự nguyện", "bi-heart", "text-danger") }}
     {% endif %}
   </div>
 </div>
 
-<div class="bm-card mb-4 py-3">
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 small">
-    <div class="d-flex flex-wrap align-items-center gap-3">
-      <span class="fw-semibold text-primary"><i class="bi bi-stars me-1"></i>Phân hệ mở rộng v2.0:</span>
-      <span><i class="bi bi-bicycle me-1 text-primary"></i>Xe máy đang gửi: <strong>{{ active_motorbikes }}</strong></span>
-      <span><i class="bi bi-car-front me-1 text-success"></i>Ô tô đang gửi: <strong>{{ active_cars }}</strong></span>
-      {% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
-      <span><i class="bi bi-lightning-charge me-1 text-warning"></i>Hóa đơn Điện/Nước/Net chưa nộp đủ: <strong>{{ unpaid_utilities_count }}</strong></span>
-      {% endif %}
-    </div>
-    <div class="d-flex flex-wrap gap-2">
-      {% if current_user.role in ('ADMIN', 'STAFF', 'ACCOUNTANT') %}
-      <a href="{{ url_for('residents.vehicles') }}" class="bm-pill-btn bm-pill-blue py-1 px-2">Quản lý Phương tiện</a>
-      {% endif %}
-      {% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
-      <a href="{{ url_for('fees.utilities') }}" class="bm-pill-btn bm-pill-purple py-1 px-2">Hóa đơn Tiện ích</a>
-      {% endif %}
-    </div>
-  </div>
-</div>
-
-<div class="row g-3">
-  {% if expiring_temps %}
-  <div class="col-12 col-lg-5">
-    <div class="bm-card h-100">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0"><i class="bi bi-exclamation-circle text-warning me-2"></i>Tạm trú / Tạm vắng sắp hết hạn</h5>
-        {% if current_user.role in ('ADMIN', 'STAFF') %}
-          <a href="{{ url_for('residents.temp_residences') }}" class="small text-decoration-none">Xem tất cả</a>
-        {% endif %}
+<!-- Tóm tắt vận hành nhanh -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-sm-6 col-lg-3">
+    {% if current_user.role in ('ADMIN', 'STAFF', 'ACCOUNTANT') %}
+    <a href="{{ url_for('residents.vehicles', vehicle_type='MOTORBIKE', status='ACTIVE') }}" class="bm-stat-chip">
+      <div>
+        <div class="small text-muted">Xe máy đang gửi</div>
+        <div class="fs-5 fw-bold">{{ active_motorbikes }} xe</div>
       </div>
-      {% for tr in expiring_temps %}
-        <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
-          <div>
-            <div class="fw-semibold">{{ tr.full_name }} <span class="text-muted small">({{ tr.apartment.code }})</span></div>
-            <div class="small text-muted">{{ tr.type|status_label }} · Hết hạn: {{ tr.end_date|date_vn }}</div>
-          </div>
-          <span class="bm-badge bm-badge-amber">Sắp hết hạn</span>
-        </div>
-      {% endfor %}
+      <span class="bm-kpi-icon text-primary"><i class="bi bi-bicycle fs-5"></i></span>
+    </a>
+    {% else %}
+    <div class="bm-stat-chip">
+      <div>
+        <div class="small text-muted">Xe máy đang gửi</div>
+        <div class="fs-5 fw-bold">{{ active_motorbikes }} xe</div>
+      </div>
+      <span class="bm-kpi-icon text-primary"><i class="bi bi-bicycle fs-5"></i></span>
     </div>
+    {% endif %}
+  </div>
+
+  <div class="col-12 col-sm-6 col-lg-3">
+    {% if current_user.role in ('ADMIN', 'STAFF', 'ACCOUNTANT') %}
+    <a href="{{ url_for('residents.vehicles', vehicle_type='CAR', status='ACTIVE') }}" class="bm-stat-chip">
+      <div>
+        <div class="small text-muted">Ô tô đang gửi</div>
+        <div class="fs-5 fw-bold">{{ active_cars }} xe</div>
+      </div>
+      <span class="bm-kpi-icon text-success"><i class="bi bi-car-front fs-5"></i></span>
+    </a>
+    {% else %}
+    <div class="bm-stat-chip">
+      <div>
+        <div class="small text-muted">Ô tô đang gửi</div>
+        <div class="fs-5 fw-bold">{{ active_cars }} xe</div>
+      </div>
+      <span class="bm-kpi-icon text-success"><i class="bi bi-car-front fs-5"></i></span>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if current_user.role in ('ADMIN', 'ACCOUNTANT') %}
+  <div class="col-12 col-sm-6 col-lg-3">
+    <a href="{{ url_for('fees.utilities', status='UNPAID') }}" class="bm-stat-chip">
+      <div>
+        <div class="small text-muted">HĐ tiện ích chưa đủ</div>
+        <div class="fs-5 fw-bold">{{ unpaid_utilities_count }} hóa đơn</div>
+      </div>
+      <span class="bm-kpi-icon text-warning"><i class="bi bi-lightning-charge fs-5"></i></span>
+    </a>
   </div>
   {% endif %}
 
   {% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
-  <div class="col-12 {{ 'col-lg-7' if expiring_temps else '' }}">
+  <div class="col-12 col-sm-6 {{ 'col-lg-3' if current_user.role in ('ADMIN', 'ACCOUNTANT') else 'col-lg-6' }}">
+    <a href="{{ url_for('fees.campaigns') }}" class="bm-stat-chip">
+      <div>
+        <div class="small text-muted">Quỹ tự nguyện đang mở</div>
+        <div class="fs-5 fw-bold">{{ active_campaigns|length }} đợt</div>
+      </div>
+      <span class="bm-kpi-icon text-danger"><i class="bi bi-heart fs-5"></i></span>
+    </a>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Khu vực tác nghiệp chính -->
+<div class="row g-4">
+  {% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
+  <div class="col-12 col-lg-7">
     <div class="bm-card h-100">
       <div class="d-flex justify-content-between align-items-center mb-3">
         <h5 class="fw-bold mb-0"><i class="bi bi-receipt text-primary me-2"></i>Giao dịch thu phí gần đây</h5>
-        <a href="{{ url_for('payments.collect') }}" class="small text-decoration-none">Thu phí ngay</a>
+        <a href="{{ url_for('payments.collect') }}" class="small fw-semibold text-decoration-none">
+          {{ 'Mở quầy thu phí' if current_user.role == 'TREASURER' else 'Tra cứu công nợ' }} <i class="bi bi-arrow-right"></i>
+        </a>
       </div>
+      {% if recent_payments %}
       <div class="table-responsive">
         <table class="table bm-table">
           <thead>
             <tr>
-              <th>Mã phiếu</th>
+              <th>Số phiếu</th>
               <th>Căn hộ</th>
-              <th>Số tiền</th>
+              <th class="text-end">Số tiền</th>
               <th>Hình thức</th>
               <th>Ngày thu</th>
-              <th></th>
+              <th class="text-end">Phiếu</th>
             </tr>
           </thead>
           <tbody>
             {% for p in recent_payments %}
             <tr>
-              <td class="fw-semibold">{{ p.receipt_no }}</td>
+              <td class="fw-semibold text-nowrap">{{ p.receipt_no }}</td>
               <td>{{ p.apartment.code }}</td>
-              <td class="fw-semibold">{{ p.total_amount|vnd }}</td>
+              <td class="text-end fw-semibold text-nowrap">{{ p.total_amount|vnd }}</td>
               <td>{{ p.method|status_label }}</td>
-              <td class="text-muted">{{ p.paid_at|datetime_vn }}</td>
+              <td class="text-muted text-nowrap">{{ p.paid_at|datetime_vn }}</td>
               <td class="text-end">
                 <a href="{{ url_for('payments.receipt', payment_id=p.id, reprint=1) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
                   <i class="bi bi-printer"></i> In
                 </a>
               </td>
             </tr>
-            {% else %}
-            <tr><td colspan="6" class="text-center text-muted py-4">Chưa có giao dịch nào.</td></tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+      {% else %}
+        {{ empty_state('bi-receipt', 'Chưa có giao dịch thu phí nào', 'Các phiếu thu lập tại quầy sẽ hiển thị tại đây.', 'Mở quầy thu phí' if current_user.role == 'TREASURER' else '', url_for('payments.collect') if current_user.role == 'TREASURER' else '') }}
+      {% endif %}
     </div>
   </div>
   {% endif %}
+
+  <div class="col-12 {{ 'col-lg-5' if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') else 'col-lg-12' }}">
+    <div class="d-flex flex-column gap-4 h-100">
+      {% if current_user.role in ('ADMIN', 'STAFF') or expiring_temps %}
+      <div class="bm-card">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-exclamation-circle text-warning me-2"></i>Tạm trú &amp; Tạm vắng sắp hết hạn</h5>
+          {% if current_user.role in ('ADMIN', 'STAFF') %}
+            <a href="{{ url_for('residents.temp_residences', status='EXPIRING') }}" class="small fw-semibold text-decoration-none">Xem tất cả</a>
+          {% endif %}
+        </div>
+        {% if expiring_temps %}
+          {% for tr in expiring_temps %}
+          <div class="d-flex justify-content-between align-items-center py-2 {{ '' if loop.last else 'border-bottom' }}">
+            <div>
+              <div class="fw-semibold">{{ tr.full_name }} <span class="text-muted small">({{ tr.apartment.code }})</span></div>
+              <div class="small text-muted">{{ tr.type|status_label }} · Hết hạn: {{ tr.end_date|date_vn }}</div>
+            </div>
+            <span class="bm-badge bm-badge-amber">Sắp hết hạn</span>
+          </div>
+          {% endfor %}
+        {% else %}
+          {{ empty_state('bi-check2-circle', 'Không có hồ sơ sắp hết hạn', 'Chưa có hồ sơ tạm trú hoặc tạm vắng nào hết hạn trong 7 ngày tới.') }}
+        {% endif %}
+      </div>
+      {% endif %}
+
+      <div class="bm-card flex-fill">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-heart text-danger me-2"></i>Đợt đóng góp đang vận động</h5>
+          {% if current_user.role in ('ADMIN', 'ACCOUNTANT', 'TREASURER') %}
+            <a href="{{ url_for('fees.campaigns') }}" class="small fw-semibold text-decoration-none">Chi tiết</a>
+          {% endif %}
+        </div>
+        {% if active_campaigns %}
+          {% for c in active_campaigns %}
+          <div class="d-flex justify-content-between align-items-center py-2 {{ '' if loop.last else 'border-bottom' }}">
+            <div>
+              <div class="fw-semibold">{{ c.name }}</div>
+              <div class="small text-muted">
+                Đến {{ c.end_date|date_vn if c.end_date else 'Không thời hạn' }}
+              </div>
+            </div>
+            <span class="bm-badge bm-badge-green">Đang mở</span>
+          </div>
+          {% endfor %}
+        {% else %}
+          {{ empty_state('bi-heart', 'Chưa có đợt đóng góp đang mở', 'Khi BQT phát động quỹ tự nguyện mới, thông tin sẽ xuất hiện tại đây.') }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
 </div>
 {% endblock %}

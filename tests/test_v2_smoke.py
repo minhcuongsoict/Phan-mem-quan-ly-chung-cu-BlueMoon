@@ -36,7 +36,7 @@ def smoke_client():
             ("canbo", ROLE_STAFF),
         ]:
             u = User(username=uname, full_name=f"User {uname}", role=role)
-            u.set_password("BlueMoon@2026")
+            u.set_password("SmokeTest123!")
             db.session.add(u)
         apt = Apartment(
             code="0601", floor=6, unit_type=UNIT_APARTMENT, area_m2=80.0,
@@ -61,7 +61,7 @@ def test_health_and_login_smoke(smoke_client):
     assert "BlueMoon" in login_page.get_data(as_text=True)
 
     # Đăng nhập bằng tài khoản admin và kiểm tra các màn hình v1 + v2
-    resp = smoke_client.post("/auth/login", data={"username": "admin", "password": "BlueMoon@2026"})
+    resp = smoke_client.post("/auth/login", data={"username": "admin", "password": "SmokeTest123!"})
     assert resp.status_code == 302
 
     bp = BillingPeriod.query.one()
