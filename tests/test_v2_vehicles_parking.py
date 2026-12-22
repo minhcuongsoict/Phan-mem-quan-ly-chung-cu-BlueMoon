@@ -251,3 +251,42 @@ def test_monthly_parking_fee_calculation_deactivation_and_price_snapshot(v2_clie
     assert inv_moto_01.amount_due == 90_000
     assert "29B1-00001" in inv_moto_01.description_snapshot
     assert "29B1-00002" not in inv_moto_01.description_snapshot
+
+
+def test_vehicles_auto_deactivated_when_owner_moves_out(v2_client):
+    """#1: Chủ hộ chuyển đi, căn thành trống → xe của căn tự động ngừng, không còn bị tính phí gửi xe kỳ sau."""
+    from datetime import date as _date
+    from app.models import (
+        Apartment, Resident, Vehicle, RES_PERMANENT,
+        STATUS_ACTIVE as _ACTIVE, APT_VACANT,
+    )
+
+    apt = Apartment.query.filter_by(code="0601").one()
+    owner = Resident(
+        apartment_id=apt.id, full_name="Lê Văn Dũng", dob=_date(1980, 1, 1),
+        gender="Nam", relationship="Chủ hộ", is_owner=True, status=RES_PERMANENT,
+    )
+    veh = Vehicle(
+        apartment_id=apt.id, vehicle_type=VEHICLE_MOTORBIKE, license_plate="29X1-11111",
+        status=_ACTIVE, registered_date=_date(2026, 1, 1),
+    )
+    db.session.add_all([owner, veh])
+    db.session.commit()
+
+    login_as(v2_client, ROLE_STAFF)
+    res = v2_client.post(f"/residents/apartments/{apt.id}", data={
+        "action": "residence_change",
+        "resident_id": owner.id,
+        "change_type": "Chuyển đi",
+        "effective_date": "2026-06-15",
+        "note": "Chủ hộ chuyển đi",
+    })
+    assert res.status_code in (200, 302)
+
+    db.session.refresh(apt)
+    db.session.refresh(veh)
+    assert apt.status == APT_VACANT
+    assert veh.status == STATUS_INACTIVE           # xe tự động ngừng
+    assert veh.deactivated_date == _date(2026, 6, 15)
+    # Không còn hiệu lực tính phí cho kỳ sau → sẽ không sinh hóa đơn phí gửi xe
+    assert veh.is_effective_for_period("2026-07") is False

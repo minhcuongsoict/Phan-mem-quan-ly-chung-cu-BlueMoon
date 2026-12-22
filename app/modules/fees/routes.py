@@ -338,6 +338,43 @@ def billing_periods():
             db.session.commit()
             abort(403)
 
+        if request.form.get("action") == "delete_period":
+            period_id = parse_int(request.form.get("period_id"), 0)
+            bp = db.get_or_404(BillingPeriod, period_id)
+            period_invoices = bp.invoices.all()
+            invoice_ids = [inv.id for inv in period_invoices]
+            has_payment = bool(invoice_ids) and (
+                db.session.query(PaymentAllocation.id)
+                .filter(PaymentAllocation.invoice_id.in_(invoice_ids))
+                .first()
+                is not None
+            )
+            if has_payment:
+                flash(
+                    "Không thể xóa kỳ thu đã phát sinh thu tiền. Hãy dùng Điều chỉnh phiếu thu nếu cần.",
+                    "danger",
+                )
+                return redirect(url_for("fees.billing_periods"))
+            # Gỡ liên kết hóa đơn tiện ích về kỳ này để có thể gộp lại khi phát hành kỳ sau
+            for bill in UtilityBill.query.filter_by(billing_period_id=bp.id).all():
+                bill.billing_period_id = None
+            removed = len(period_invoices)
+            pm = bp.period_month
+            for inv in period_invoices:
+                db.session.delete(inv)
+            db.session.delete(bp)
+            log_audit(
+                user.id,
+                "DELETE_BILLING_PERIOD",
+                "billing_periods",
+                period_id,
+                old_value=f"{pm} ({removed} hóa đơn)",
+                reason="Xóa kỳ thu chưa phát sinh thu tiền",
+            )
+            db.session.commit()
+            flash(f"Đã xóa kỳ thu {pm} cùng {removed} hóa đơn (kỳ chưa phát sinh thu tiền).", "success")
+            return redirect(url_for("fees.billing_periods"))
+
         period_month = request.form.get("period_month", "").strip()
         due_date = parse_date(request.form.get("due_date"))
 

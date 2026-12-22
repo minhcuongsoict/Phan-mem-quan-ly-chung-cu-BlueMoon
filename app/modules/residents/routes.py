@@ -690,6 +690,14 @@ def apartment_detail(apt_id: int):
                     apt.current_owner_name = ""
                     apt.owner_name_unsigned = ""
                     apt.status = APT_VACANT
+                    # Ngừng sử dụng các phương tiện của căn khi căn trở thành trống,
+                    # tránh tiếp tục tính phí gửi xe cho căn đã chuyển đi (nợ ảo).
+                    for veh in apt.vehicles.all():
+                        if veh.status == STATUS_ACTIVE:
+                            veh.status = STATUS_INACTIVE
+                            veh.deactivated_date = eff_date if eff_date >= veh.registered_date else veh.registered_date
+                            stop_note = f"Tự động ngừng do chủ hộ {change_type} ({eff_date:%d/%m/%Y})"
+                            veh.note = stop_note if not veh.note else f"{veh.note} | {stop_note}"
 
             old_st = res.effective_status
             new_st = old_st

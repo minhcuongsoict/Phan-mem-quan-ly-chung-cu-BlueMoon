@@ -60,6 +60,22 @@
             <a href="{{ url_for('reports.index', period=row.period.period_month) }}" class="bm-pill-btn bm-pill-blue py-1 px-2">
               <i class="bi bi-bar-chart"></i> Báo cáo
             </a>
+            {% if can_edit_fees and row.total_paid == 0 %}
+            <form method="post" class="d-inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="delete_period">
+              <input type="hidden" name="period_id" value="{{ row.period.id }}">
+              <button type="submit"
+                      class="bm-pill-btn bm-pill-red py-1 px-2 ms-1"
+                      data-bm-confirm="Xóa kỳ thu {{ row.period.period_month|period_vn }} cùng toàn bộ hóa đơn chưa thu của kỳ? Thao tác không thể hoàn tác."
+                      data-bm-confirm-title="Xóa kỳ thu"
+                      data-bm-confirm-variant="danger"
+                      title="Xóa kỳ thu"
+                      aria-label="Xóa kỳ thu {{ row.period.period_month }}">
+                <i class="bi bi-trash"></i> Xóa kỳ
+              </button>
+            </form>
+            {% endif %}
           </td>
         </tr>
         {% else %}

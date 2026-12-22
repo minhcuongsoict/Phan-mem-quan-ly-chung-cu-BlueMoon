@@ -322,3 +322,37 @@ def test_select_specific_invoices_pays_only_those_in_full(full_v2_env):
     pay = Payment.query.order_by(Payment.id.desc()).first()
     assert pay.total_amount == expected_total
     assert {a.invoice_id for a in pay.allocations.all()} == {inv.id for inv in chosen}
+
+
+def test_delete_billing_period_without_payment(full_v2_env):
+    """#3: Kế toán xóa được kỳ thu CHƯA phát sinh thu tiền; hóa đơn của kỳ bị xóa theo."""
+    client, _apt1, _apt2 = full_v2_env
+    bp = BillingPeriod.query.filter_by(period_month="2026-12").one()
+    bp_id = bp.id
+    assert bp.invoices.count() > 0  # kỳ đã sinh hóa đơn
+
+    login_as(client, ROLE_ACCOUNTANT)
+    res = client.post("/fees/periods", data={"action": "delete_period", "period_id": bp_id})
+    assert res.status_code == 302
+
+    assert BillingPeriod.query.filter_by(period_month="2026-12").first() is None
+    assert Invoice.query.filter_by(billing_period_id=bp_id).count() == 0
+
+
+def test_cannot_delete_billing_period_with_payment(full_v2_env):
+    """#3: KHÔNG cho xóa kỳ thu đã phát sinh thu tiền (bảo toàn sổ sách)."""
+    client, apt1, _apt2 = full_v2_env
+    bp = BillingPeriod.query.filter_by(period_month="2026-12").one()
+    inv = Invoice.query.filter_by(billing_period_id=bp.id, apartment_id=apt1.id).first()
+
+    login_as(client, ROLE_TREASURER)
+    client.post("/payments/collect", data={
+        "apartment_id": apt1.id, "pay_mode": "mandatory",
+        "pay_invoice_ids": [str(inv.id)], "payer_name": "Lê Văn Dũng", "method": METHOD_CASH,
+    })
+
+    login_as(client, ROLE_ACCOUNTANT)
+    res = client.post("/fees/periods", data={"action": "delete_period", "period_id": bp.id})
+    assert res.status_code == 302
+    # Kỳ thu vẫn còn nguyên vì đã có phiếu thu
+    assert BillingPeriod.query.filter_by(period_month="2026-12").first() is not None
