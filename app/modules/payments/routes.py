@@ -72,6 +72,7 @@ def collect():
 
     q = request.args.get("q", "").strip()
     apt_id = parse_int(request.args.get("apt_id"))
+    active_tab = "voluntary" if request.args.get("tab", "").strip().lower() == "voluntary" else "mandatory"
 
     all_apts = Apartment.query.order_by(Apartment.floor.asc(), Apartment.code.asc()).all()
     # Sắp xếp căn hộ còn nợ lên trước, đã nộp đủ xuống sau (giữ nguyên thứ tự tầng, mã căn trong từng nhóm)
@@ -339,6 +340,7 @@ def collect():
         active_campaigns=open_campaigns,
         recent_payments=recent_payments,
         can_collect=can_collect,
+        active_tab=active_tab,
     )
 
 

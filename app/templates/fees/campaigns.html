@@ -50,7 +50,7 @@
 
       <div class="mt-auto d-flex flex-wrap gap-2">
         {% if c.is_open_for_donation and current_user.role == 'TREASURER' %}
-        <a href="{{ url_for('payments.collect') }}#voluntary" class="bm-pill-btn bm-pill-blue flex-fill">
+        <a href="{{ url_for('payments.collect', tab='voluntary') }}" class="bm-pill-btn bm-pill-blue flex-fill">
           <i class="bi bi-heart"></i> Ghi nhận đóng góp
         </a>
         {% endif %}
