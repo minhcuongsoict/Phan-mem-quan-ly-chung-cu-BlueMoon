@@ -74,6 +74,8 @@ def collect():
     apt_id = parse_int(request.args.get("apt_id"))
 
     all_apts = Apartment.query.order_by(Apartment.floor.asc(), Apartment.code.asc()).all()
+    # Sắp xếp căn hộ còn nợ lên trước, đã nộp đủ xuống sau (giữ nguyên thứ tự tầng, mã căn trong từng nhóm)
+    all_apts.sort(key=lambda a: (a.total_debt <= 0, a.floor, a.code))
     short_query_warning = False
     if q:
         if len(q) < 2:

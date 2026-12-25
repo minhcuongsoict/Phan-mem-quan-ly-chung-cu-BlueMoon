@@ -356,3 +356,25 @@ def test_cannot_delete_billing_period_with_payment(full_v2_env):
     assert res.status_code == 302
     # Kỳ thu vẫn còn nguyên vì đã có phiếu thu
     assert BillingPeriod.query.filter_by(period_month="2026-12").first() is not None
+
+
+def test_collect_lists_unpaid_apartments_before_paid(full_v2_env):
+    """Danh sách căn hộ ở quầy thu phí xếp căn còn nợ lên trước, căn đã nộp đủ xuống sau."""
+    client, apt1, apt2 = full_v2_env
+    # apt1 ở tầng thấp hơn (hoặc code nhỏ hơn) nhưng đã nộp đủ toàn bộ công nợ
+    login_as(client, ROLE_TREASURER)
+    res = client.post("/payments/collect", data={
+        "apartment_id": apt1.id, "pay_mode": "mandatory",
+        "amount": str(apt1.total_debt), "payer_name": "Chủ hộ 1", "method": METHOD_CASH,
+    })
+    assert res.status_code == 302
+    assert apt1.total_debt == 0
+    assert apt2.total_debt > 0
+
+    page = client.get("/payments/collect")
+    assert page.status_code == 200
+    html = page.get_data(as_text=True)
+    pos_unpaid = html.find(f"apt_id={apt2.id}")
+    pos_paid = html.find(f"apt_id={apt1.id}")
+    assert pos_unpaid != -1 and pos_paid != -1
+    assert pos_unpaid < pos_paid
