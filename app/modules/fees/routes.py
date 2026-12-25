@@ -142,7 +142,9 @@ def fee_types():
             eff_month = request.form.get("effective_month", date.today().strftime("%Y-%m")).strip()
             description = request.form.get("description", "").strip()
 
-            if not name:
+            if not is_mandatory:
+                flash("Khoản đóng góp tự nguyện được quản lý tại mục Đóng góp tự nguyện.", "warning")
+            elif not name:
                 flash("Tên khoản thu không được để trống.", "danger")
             elif FeeType.query.filter_by(name=name).first():
                 flash("Khoản thu đã tồn tại.", "danger")
