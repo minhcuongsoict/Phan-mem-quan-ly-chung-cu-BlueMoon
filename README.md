@@ -89,6 +89,7 @@ python run.py
 - **Trang đăng nhập / Giao diện chính:** `http://127.0.0.1:5000`
 - **Health check:** `http://127.0.0.1:5000/health` (trả về `{"foreign_keys": 1, "status": "ok"}`)
 - **Sao lưu thủ công qua CLI:** `python scripts/backup_db.py` (xem [scripts/backup_db.py](scripts/backup_db.py))
+- **Khôi phục trên v2** yêu cầu bản sao có đủ 17 bảng, bao gồm `vehicles` và `utility_bills`. Hệ thống từ chối bản v1 thiếu bảng trước khi ghi đè CSDL hiện tại.
 
 ### Bước 7: Chạy toàn bộ bộ kiểm thử tự động (`pytest -v`)
 

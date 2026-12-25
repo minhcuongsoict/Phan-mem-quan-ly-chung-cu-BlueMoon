@@ -362,7 +362,7 @@
         <input type="text" name="apt_q" value="{{ apt_q }}" class="form-control" placeholder="Lọc mã căn / chủ hộ...">
       </div>
       <button type="submit" class="btn btn-bm-primary"><i class="bi bi-funnel"></i> Lọc</button>
-      <a href="{{ url_for('reports.export_overdue_excel', min_periods=min_debt_periods) }}" class="bm-pill-btn bm-pill-amber ms-md-auto" data-bm-download="Đang xuất danh sách hộ nợ quá hạn...">
+      <a href="{{ url_for('reports.export_overdue_excel', min_periods=min_debt_periods, apt_q=apt_q) }}" class="bm-pill-btn bm-pill-amber ms-md-auto" data-bm-download="Đang xuất danh sách hộ nợ quá hạn...">
         <i class="bi bi-file-earmark-excel"></i> Xuất Excel nợ ≥ {{ min_debt_periods }} kỳ
       </a>
     </form>
@@ -389,7 +389,17 @@
                 </tr>
                 {% else %}
                 <tr data-bm-empty-row="1">
-                  <td colspan="3" class="p-0">{{ empty_state('bi-check2-circle', 'Tất cả hộ đã nộp đủ kỳ này') }}</td>
+                  <td colspan="3" class="p-0">
+                    {% if not periods %}
+                      {{ empty_state('bi-calendar', 'Chưa có kỳ thu') }}
+                    {% elif not household_reconciliation %}
+                      {{ empty_state('bi-search', 'Không tìm thấy hóa đơn phù hợp với bộ lọc' if apt_q else 'Chưa có dữ liệu kỳ thu này') }}
+                    {% elif apt_q %}
+                      {{ empty_state('bi-check2-circle', 'Các hộ trong phạm vi lọc đã nộp đủ kỳ này') }}
+                    {% else %}
+                      {{ empty_state('bi-check2-circle', 'Tất cả hộ đã nộp đủ kỳ này') }}
+                    {% endif %}
+                  </td>
                 </tr>
                 {% endfor %}
               </tbody>
