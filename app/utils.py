@@ -12,6 +12,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
 from app.models import AuditLog, PaymentAllocation, STATUS_LABELS, UNIT_TYPE_LABELS, db
 
+VN_UTC_OFFSET = timedelta(hours=7)
+
 _THOUSAND_GROUP_RE = re.compile(r"^[+-]?\d{1,3}([.,]\d{3})+$")
 _PLAIN_INT_RE = re.compile(r"^[+-]?\d+$")
 
@@ -121,7 +123,7 @@ def format_datetime_vn(value) -> str:
     if not value:
         return "—"
     if isinstance(value, datetime):
-        return (value + timedelta(hours=7)).strftime("%d/%m/%Y %H:%M")
+        return (value + VN_UTC_OFFSET).strftime("%d/%m/%Y %H:%M")
     return str(value)
 
 

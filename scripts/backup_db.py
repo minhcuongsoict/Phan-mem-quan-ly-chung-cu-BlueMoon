@@ -28,11 +28,13 @@ REQUIRED_TABLES = {
     "payment_allocations",
     "payment_adjustments",
     "audit_logs",
+    "vehicles",
+    "utility_bills",
 }
 
 
 def validate_sqlite_backup_file(file_path: str) -> tuple[bool, str]:
-    """Kiểm định tệp .db trước khi khôi phục: đúng định dạng SQLite3, toàn vẹn và đủ 15 bảng."""
+    """Kiểm định định dạng, tính toàn vẹn và các bảng bắt buộc của BlueMoon v2 trước khi khôi phục."""
     if not file_path or not os.path.isfile(file_path):
         return False, "Tệp sao lưu không tồn tại."
     try:

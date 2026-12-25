@@ -35,14 +35,18 @@ from app.models import (
     VEHICLE_TYPE_LABELS,
     Vehicle,
     db,
+    utc_now,
 )
 from app.modules.reports import reports_bp
 from app.utils import (
+    VN_UTC_OFFSET,
     build_excel_bytes,
     format_date_vn,
+    format_datetime_vn,
     log_audit,
     parse_date,
     parse_int,
+    period_date_bounds,
     strip_accents,
     summarize_campaign_allocations,
 )
@@ -64,6 +68,55 @@ def _vehicle_type_from_invoice(inv: Invoice) -> str:
     if inv.fee_type.code == FEE_CODE_PARKING_CAR:
         return VEHICLE_CAR
     return VEHICLE_MOTORBIKE
+
+
+def _overdue_households(min_periods: int, apt_q: str) -> list[dict]:
+    """Dùng cùng phạm vi, ngưỡng và thứ tự cho bảng nợ kéo dài và Excel."""
+    today = (utc_now() + VN_UTC_OFFSET).date()
+    overdue_invs = (
+        Invoice.query.join(BillingPeriod)
+        .filter(BillingPeriod.due_date < today, Invoice.status.in_([INV_UNPAID, INV_PARTIAL]))
+        .all()
+    )
+    by_apt = {}
+    for inv in overdue_invs:
+        if not _apt_matches_query(inv.apartment, apt_q):
+            continue
+        entry = by_apt.setdefault(inv.apartment, {"periods": set(), "total": 0})
+        entry["periods"].add(inv.billing_period_id)
+        entry["total"] += inv.remaining_amount
+    rows = [
+        {"apt": apt, "period_count": len(data["periods"]), "total": data["total"]}
+        for apt, data in by_apt.items()
+        if len(data["periods"]) >= min_periods
+    ]
+    rows.sort(key=lambda row: row["total"], reverse=True)
+    return rows
+
+
+def _campaign_allocations(start: date | None, end: date | None):
+    """Đổi hai mốc ngày Việt Nam sang UTC để so sánh với Payment.paid_at."""
+    query = PaymentAllocation.query.join(Payment).filter(PaymentAllocation.campaign_id.isnot(None))
+    if start and start > date.min:
+        query = query.filter(Payment.paid_at >= datetime.combine(start, datetime.min.time()) - VN_UTC_OFFSET)
+    if end:
+        query = query.filter(Payment.paid_at <= datetime.combine(end, datetime.max.time()) - VN_UTC_OFFSET)
+    return query
+
+
+def _monthly_voluntary_total(month: str, apt_q: str) -> int:
+    try:
+        start, end = period_date_bounds(month)
+    except (ValueError, OverflowError):
+        return 0
+    allocations = _campaign_allocations(start, end)
+    total = db.func.sum(PaymentAllocation.allocated_amount)
+    if not apt_q:
+        return allocations.with_entities(total).scalar() or 0
+
+    # Cộng trước theo căn để các lượt góp cùng số tiền vẫn được tính riêng.
+    by_apt = allocations.join(Payment.apartment).with_entities(Apartment, total).group_by(Apartment.id)
+    return sum(amount for apt, amount in by_apt if _apt_matches_query(apt, apt_q))
 
 
 @reports_bp.route("/")
@@ -229,49 +282,19 @@ def index():
                     }
                 )
 
-            vol_allocs = (
-                PaymentAllocation.query.join(Payment)
-                .filter(PaymentAllocation.campaign_id.isnot(None))
-                .all()
-            )
-            monthly_summary["voluntary_paid"] = sum(
-                a.allocated_amount for a in vol_allocs if a.payment.paid_at.strftime("%Y-%m") == selected_month
-            )
+            monthly_summary["voluntary_paid"] = _monthly_voluntary_total(selected_month, apt_q)
 
-        today = date.today()
-        overdue_invs = (
-            Invoice.query.join(BillingPeriod)
-            .filter(BillingPeriod.due_date < today, Invoice.status.in_([INV_UNPAID, INV_PARTIAL]))
-            .all()
-        )
-        apt_overdue = {}
-        for inv in overdue_invs:
-            if not _apt_matches_query(inv.apartment, apt_q):
-                continue
-            entry = apt_overdue.setdefault(inv.apartment, {"periods": set(), "total": 0})
-            entry["periods"].add(inv.billing_period_id)
-            entry["total"] += inv.remaining_amount
-        long_debt_rows = [
-            {"apt": apt, "period_count": len(data["periods"]), "total": data["total"]}
-            for apt, data in apt_overdue.items()
-            if len(data["periods"]) >= min_debt_periods
-        ]
-        long_debt_rows.sort(key=lambda x: x["total"], reverse=True)
+        long_debt_rows = _overdue_households(min_debt_periods, apt_q)
 
     all_campaigns = Campaign.query.order_by(Campaign.created_at.desc()).all()
+    total_occupied = Apartment.query.filter_by(status=APT_OCCUPIED).count()
     if can_view_campaigns:
-        total_occupied = max(1, Apartment.query.filter_by(status=APT_OCCUPIED).count())
-        d_c_from = parse_date(camp_from)
-        d_c_to = parse_date(camp_to)
+        campaign_allocations = _campaign_allocations(parse_date(camp_from), parse_date(camp_to))
 
         for c in all_campaigns:
             if selected_campaign_id and c.id != selected_campaign_id:
                 continue
-            allocs = PaymentAllocation.query.join(Payment).filter(PaymentAllocation.campaign_id == c.id)
-            if d_c_from:
-                allocs = allocs.filter(Payment.paid_at >= datetime.combine(d_c_from, datetime.min.time()))
-            if d_c_to:
-                allocs = allocs.filter(Payment.paid_at <= datetime.combine(d_c_to, datetime.max.time()))
+            allocs = campaign_allocations.filter(PaymentAllocation.campaign_id == c.id)
             alloc_list = allocs.order_by(Payment.paid_at.desc()).all()
 
             apts_joined, total_amount = summarize_campaign_allocations(alloc_list)
@@ -407,7 +430,7 @@ def index():
         male_count=male_count,
         female_count=female_count,
         total_residents=total_residents,
-        total_occupied=Apartment.query.filter_by(status=APT_OCCUPIED).count(),
+        total_occupied=total_occupied,
         temp_res_count=temp_res_count,
         temp_abs_count=temp_abs_count,
         changes_in_range=changes_in_range,
@@ -581,27 +604,11 @@ def export_utilities_excel():
 def export_overdue_excel():
     user = get_current_user()
     min_periods = max(1, parse_int(request.args.get("min_periods"), 2) or 2)
-    today = date.today()
-    overdue_invs = (
-        Invoice.query.join(BillingPeriod)
-        .filter(BillingPeriod.due_date < today, Invoice.status.in_([INV_UNPAID, INV_PARTIAL]))
-        .all()
-    )
-    apt_overdue = {}
-    for inv in overdue_invs:
-        entry = apt_overdue.setdefault(inv.apartment, {"periods": set(), "total": 0})
-        entry["periods"].add(inv.billing_period_id)
-        entry["total"] += inv.remaining_amount
-    filtered = [
-        (apt, len(d["periods"]), d["total"])
-        for apt, d in apt_overdue.items()
-        if len(d["periods"]) >= min_periods
-    ]
-    filtered.sort(key=lambda x: x[2], reverse=True)
-    rows = [
-        [idx, apt.code, apt.current_owner_name, apt.phone, pcount, total]
-        for idx, (apt, pcount, total) in enumerate(filtered, start=1)
-    ]
+    apt_q = request.args.get("apt_q", "").strip()
+    rows = []
+    for idx, row in enumerate(_overdue_households(min_periods, apt_q), start=1):
+        apt = row["apt"]
+        rows.append([idx, apt.code, apt.current_owner_name, apt.phone, row["period_count"], row["total"]])
     log_audit(user.id, "EXPORT_OVERDUE_REPORT", "reports", reason=f"Xuất danh sách hộ nợ >= {min_periods} kỳ")
     db.session.commit()
     stream = build_excel_bytes(
@@ -620,13 +627,9 @@ def export_campaigns_excel():
     d_from = parse_date(request.args.get("camp_from"))
     d_to = parse_date(request.args.get("camp_to"))
 
-    q = PaymentAllocation.query.join(Payment).join(Campaign).filter(PaymentAllocation.campaign_id.isnot(None))
+    q = _campaign_allocations(d_from, d_to).join(Campaign)
     if campaign_id:
         q = q.filter(PaymentAllocation.campaign_id == campaign_id)
-    if d_from:
-        q = q.filter(Payment.paid_at >= datetime.combine(d_from, datetime.min.time()))
-    if d_to:
-        q = q.filter(Payment.paid_at <= datetime.combine(d_to, datetime.max.time()))
 
     allocs = q.order_by(Payment.paid_at.desc()).all()
     rows = []
@@ -637,7 +640,7 @@ def export_campaigns_excel():
             a.payment.receipt_no,
             a.payment.apartment.code,
             a.payment.payer_name or a.payment.apartment.current_owner_name,
-            a.payment.paid_at.strftime("%d/%m/%Y %H:%M"),
+            format_datetime_vn(a.payment.paid_at),
             a.allocated_amount,
             a.payment.collector.full_name,
         ])
