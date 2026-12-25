@@ -52,7 +52,7 @@ def test_campaign_card(campaign_client, start, end, status, label, can_collect):
     assert response.status_code == 200
     page = response.get_data(as_text=True)
     assert f">{label}</span>" in page
-    assert ('href="/payments/collect#voluntary"' in page) == can_collect
+    assert ('href="/payments/collect?tab=voluntary"' in page) == can_collect
 
 
 @pytest.mark.parametrize("screen", ["counter", "dashboard", "notice"])
