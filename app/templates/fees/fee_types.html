@@ -230,10 +230,8 @@
         <div class="row g-2 mb-3">
           <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Tính chất khoản thu</label>
-            <select name="nature" class="form-select" onchange="document.getElementById('mandatoryFields').style.display = (this.value === 'MANDATORY' ? 'block' : 'none');">
-              <option value="MANDATORY">Bắt buộc (hằng tháng)</option>
-              <option value="VOLUNTARY">Tự nguyện (tùy tâm)</option>
-            </select>
+            <input type="hidden" name="nature" value="MANDATORY">
+            <input type="text" class="form-control bg-light" value="Bắt buộc (hằng tháng)" disabled>
           </div>
           <div class="col-12 col-sm-6">
             <label class="form-label fw-medium">Cách tính</label>
@@ -242,6 +240,9 @@
               <option value="FIXED">Cố định theo hộ</option>
             </select>
           </div>
+        </div>
+        <div class="small text-muted mb-3">
+          <i class="bi bi-info-circle me-1"></i>Các quỹ đóng góp tự nguyện được tạo và quản lý tại mục <a href="{{ url_for('fees.campaigns') }}" class="text-decoration-none fw-semibold">Đóng góp tự nguyện</a>.
         </div>
         <div id="mandatoryFields">
           <div class="row g-2 mb-3">
