@@ -573,10 +573,12 @@ def apartment_detail(apt_id: int):
                     )
                 )
                 old_owner = apt.current_owner_name
+                debt_snapshot = apt.total_debt
                 apt.current_owner_name = new_owner
                 apt.owner_name_unsigned = strip_accents(new_owner)
                 apt.phone = new_phone
                 apt.status = APT_OCCUPIED
+                audit_reason = f"{note} | Nợ tại thời điểm bàn giao: {debt_snapshot}đ" if debt_snapshot > 0 else note
                 log_audit(
                     user.id,
                     "TRANSFER_APARTMENT",
@@ -584,7 +586,7 @@ def apartment_detail(apt_id: int):
                     apt.id,
                     old_value=old_owner,
                     new_value=f"{new_owner} (từ {tdate})",
-                    reason=note,
+                    reason=audit_reason,
                 )
                 db.session.commit()
                 flash(f"Đã chuyển nhượng căn hộ {apt.code} sang chủ mới: {new_owner}.", "success")
@@ -849,6 +851,7 @@ def apartment_detail(apt_id: int):
         .all()
     )
     vehicles = apt.vehicles.order_by(Vehicle.effective_status.asc(), Vehicle.vehicle_type.asc(), Vehicle.license_plate.asc()).all()
+    active_hist = apt.active_owner_history
     return render_template(
         "residents/apartment_detail.html",
         apt=apt,
@@ -858,6 +861,7 @@ def apartment_detail(apt_id: int):
         change_logs=change_logs,
         vehicles=vehicles,
         today_iso=date.today().isoformat(),
+        active_owner_start_iso=active_hist.start_date.isoformat() if active_hist else "",
         can_manage=can_manage,
     )
 

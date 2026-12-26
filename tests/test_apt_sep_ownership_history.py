@@ -11,6 +11,7 @@ from app import create_app
 from app.models import (
     APT_VACANT,
     Apartment,
+    AuditLog,
     BillingPeriod,
     CALC_FIXED,
     FeePrice,
@@ -140,6 +141,8 @@ def test_transfer_preserves_identity_syncs_owner_and_separates_ledger(apt_sep_cl
 
     # Chuyển nhượng bị chặn khi ngày trước start_date hoặc ở tương lai
     _login(client, users["staff"])
+    detail_html = client.get(f"/residents/apartments/{apt.id}").get_data(as_text=True)
+    assert f'name="transfer_date" value="{date.today().isoformat()}" max="{date.today().isoformat()}" min="{hist_a.start_date.isoformat()}"' in detail_html
     invalid_past = (hist_a.start_date - timedelta(days=1)).isoformat()
     invalid_future = (date.today() + timedelta(days=1)).isoformat()
     for bad_date in (invalid_past, invalid_future):
@@ -179,6 +182,8 @@ def test_transfer_preserves_identity_syncs_owner_and_separates_ledger(apt_sep_cl
     res_a = db.session.get(Resident, res_a.id)
     assert res_a.is_owner is False
     assert ResidenceChange.query.filter_by(resident_id=res_a.id, change_type="Đổi chủ hộ").count() == 1
+    transfer_log = AuditLog.query.filter_by(action="TRANSFER_APARTMENT", target_id=apt.id).one()
+    assert "Nợ tại thời điểm bàn giao: 100000đ" in transfer_log.reason
 
     # Hóa đơn cũ vẫn giữ owner_history_id = hist_a.id
     old_inv = db.session.get(Invoice, old_inv.id)
