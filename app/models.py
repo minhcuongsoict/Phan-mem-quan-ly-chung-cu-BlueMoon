@@ -227,6 +227,15 @@ class Apartment(db.Model):
     payments = db.relationship("Payment", backref="apartment", lazy="dynamic")
 
     @property
+    def active_owner_history(self):
+        return self.owner_histories.filter(OwnerHistory.end_date.is_(None)).first()
+
+    @property
+    def active_owner_history_id(self) -> int | None:
+        hist = self.active_owner_history
+        return hist.id if hist else None
+
+    @property
     def active_resident_count(self) -> int:
         return self.residents.filter(
             Resident.status.in_([RES_PERMANENT, RES_TEMP_RESIDENCE, RES_TEMP_ABSENCE])
@@ -255,6 +264,7 @@ class OwnerHistory(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     apartment_id = db.Column(db.Integer, db.ForeignKey("apartments.id"), nullable=False)
+    owner_resident_id = db.Column(db.Integer, db.ForeignKey("residents.id"), nullable=True, index=True)
     owner_name = db.Column(db.String(120), nullable=False)
     owner_cccd = db.Column(db.String(12), default="")
     phone = db.Column(db.String(20), default="")
@@ -262,6 +272,8 @@ class OwnerHistory(db.Model):
     end_date = db.Column(db.Date, nullable=True)
     note = db.Column(db.String(255), default="")
     recorded_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+
+    owner_resident = db.relationship("Resident", foreign_keys=[owner_resident_id])
 
 
 class Resident(db.Model):
@@ -540,6 +552,7 @@ class UtilityBill(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     apartment_id = db.Column(db.Integer, db.ForeignKey("apartments.id"), nullable=False, index=True)
     billing_period_id = db.Column(db.Integer, db.ForeignKey("billing_periods.id"), nullable=True, index=True)
+    owner_history_id = db.Column(db.Integer, db.ForeignKey("owner_history.id"), nullable=True, index=True)
     service_type = db.Column(db.String(20), nullable=False, index=True)
     provider_name = db.Column(db.String(120), default="")
     bill_ref = db.Column(db.String(80), nullable=False, index=True)
@@ -554,6 +567,7 @@ class UtilityBill(db.Model):
     updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
     billing_period = db.relationship("BillingPeriod", backref=db.backref("utility_bills", lazy="dynamic"))
+    owner_history = db.relationship("OwnerHistory", foreign_keys=[owner_history_id])
     creator = db.relationship("User", foreign_keys=[created_by])
     updater = db.relationship("User", foreign_keys=[updated_by])
 
@@ -572,6 +586,7 @@ class Invoice(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     billing_period_id = db.Column(db.Integer, db.ForeignKey("billing_periods.id"), nullable=False)
     apartment_id = db.Column(db.Integer, db.ForeignKey("apartments.id"), nullable=False)
+    owner_history_id = db.Column(db.Integer, db.ForeignKey("owner_history.id"), nullable=True, index=True)
     fee_type_id = db.Column(db.Integer, db.ForeignKey("fee_types.id"), nullable=False)
     utility_bill_id = db.Column(db.Integer, db.ForeignKey("utility_bills.id"), nullable=True, unique=True)
     area_snapshot = db.Column(db.Float, nullable=False, default=0.0)
@@ -584,6 +599,7 @@ class Invoice(db.Model):
     version = db.Column(db.Integer, nullable=False, default=1)
 
     fee_type = db.relationship("FeeType")
+    owner_history = db.relationship("OwnerHistory", foreign_keys=[owner_history_id])
     utility_bill = db.relationship("UtilityBill", backref=db.backref("invoice", uselist=False))
 
     @property
@@ -609,6 +625,7 @@ class Payment(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     receipt_no = db.Column(db.String(30), unique=True, nullable=False, index=True)
     apartment_id = db.Column(db.Integer, db.ForeignKey("apartments.id"), nullable=False)
+    owner_history_id = db.Column(db.Integer, db.ForeignKey("owner_history.id"), nullable=True, index=True)
     payer_name = db.Column(db.String(120), nullable=False, default="")
     total_amount = db.Column(db.Integer, nullable=False)
     remaining_debt_snapshot = db.Column(db.Integer, nullable=False, default=0)
@@ -620,6 +637,7 @@ class Payment(db.Model):
     note = db.Column(db.String(255), default="")
 
     collector = db.relationship("User")
+    owner_history = db.relationship("OwnerHistory", foreign_keys=[owner_history_id])
     allocations = db.relationship("PaymentAllocation", backref="payment", lazy="dynamic")
     adjustments = db.relationship(
         "PaymentAdjustment", backref="payment", lazy="dynamic", order_by="PaymentAdjustment.adjusted_at.desc()"
@@ -797,7 +815,49 @@ SQLITE_TRIGGERS = [
     ON vehicles(license_plate)
     WHERE status = 'ACTIVE';
     """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_history_active_apt
+    ON owner_history(apartment_id)
+    WHERE end_date IS NULL;
+    """,
 ]
+
+
+def ensure_apt_sep_schema() -> None:
+    """Bảo đảm các cột khóa ngoại APT-SEP và chỉ mục duy nhất lịch sử sở hữu tồn tại trên CSDL SQLite cũ."""
+    conn = db.session.connection()
+    existing_tables = {
+        row[0]
+        for row in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()
+    }
+    column_specs = [
+        ("owner_history", "owner_resident_id", "INTEGER REFERENCES residents(id)"),
+        ("utility_bills", "owner_history_id", "INTEGER REFERENCES owner_history(id)"),
+        ("invoices", "owner_history_id", "INTEGER REFERENCES owner_history(id)"),
+        ("payments", "owner_history_id", "INTEGER REFERENCES owner_history(id)"),
+    ]
+    for table, column, col_def in column_specs:
+        if table not in existing_tables:
+            continue
+        cols = {row[1] for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()}
+        if column not in cols:
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}"))
+    if "owner_history" in existing_tables:
+        # Chỉ tạo partial unique index khi không có dữ liệu cũ trùng bản ghi mở.
+        dup = conn.execute(
+            text(
+                "SELECT apartment_id FROM owner_history WHERE end_date IS NULL "
+                "GROUP BY apartment_id HAVING COUNT(*) > 1 LIMIT 1"
+            )
+        ).first()
+        if dup is None:
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_history_active_apt "
+                    "ON owner_history(apartment_id) WHERE end_date IS NULL"
+                )
+            )
+    db.session.commit()
 
 
 @event.listens_for(db.metadata, "after_create")
