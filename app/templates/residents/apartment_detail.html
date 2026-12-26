@@ -341,7 +341,7 @@
         </div>
         <div class="mb-3">
           <label class="form-label fw-medium">Ngày chuyển nhượng</label>
-          <input type="date" name="transfer_date" value="{{ today_iso }}" class="form-control" required>
+          <input type="date" name="transfer_date" value="{{ today_iso }}" max="{{ today_iso }}"{% if active_owner_start_iso %} min="{{ active_owner_start_iso }}"{% endif %} class="form-control" required>
         </div>
         <div class="mb-0">
           <label class="form-label fw-medium">Ghi chú hợp đồng</label>
