@@ -28,6 +28,7 @@ from app.models import (
     VEHICLE_MOTORBIKE,
     Vehicle,
     db,
+    ensure_apt_sep_schema,
 )
 from app.utils import (
     amount_to_words_vn,
@@ -53,6 +54,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     db.init_app(app)
     csrf.init_app(app)
     migrate.init_app(app, db)
+    with app.app_context():
+        ensure_apt_sep_schema()
 
     # Đăng ký Jinja2 filters
     app.jinja_env.filters["vnd"] = format_vnd

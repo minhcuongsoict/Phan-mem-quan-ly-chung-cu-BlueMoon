@@ -106,6 +106,7 @@ def _sync_utility_bill_invoice(bill: UtilityBill, bp: BillingPeriod, v2_fees: di
     inv = Invoice(
         billing_period_id=bp.id,
         apartment_id=bill.apartment_id,
+        owner_history_id=bill.owner_history_id or (bill.apartment.active_owner_history_id if bill.apartment else None),
         fee_type_id=ft.id,
         utility_bill_id=bill.id,
         area_snapshot=0.0,
@@ -431,6 +432,7 @@ def billing_periods():
                         Invoice(
                             billing_period_id=bp.id,
                             apartment_id=apt.id,
+                            owner_history_id=apt.active_owner_history_id,
                             fee_type_id=ft.id,
                             area_snapshot=apt.area_m2 if has_valid_area else 0.0,
                             quantity_snapshot=1 if ft.calc_method == CALC_FIXED else 0,
@@ -471,6 +473,7 @@ def billing_periods():
                             Invoice(
                                 billing_period_id=bp.id,
                                 apartment_id=apt.id,
+                                owner_history_id=apt.active_owner_history_id,
                                 fee_type_id=ft_park.id,
                                 area_snapshot=0.0,
                                 quantity_snapshot=qty,
@@ -623,6 +626,7 @@ def utilities():
             else:
                 bill = UtilityBill(
                     apartment_id=apt.id,
+                    owner_history_id=apt.active_owner_history_id,
                     service_type=service_type,
                     provider_name=provider_name,
                     bill_ref=bill_ref,

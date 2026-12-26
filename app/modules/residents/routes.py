@@ -504,23 +504,70 @@ def apartment_detail(apt_id: int):
             tdate = parse_date(request.form.get("transfer_date"), date.today())
             note = request.form.get("note", "").strip() or "Chuyển nhượng căn hộ"
 
+            current_hists = (
+                OwnerHistory.query.filter_by(apartment_id=apt.id, end_date=None)
+                .order_by(OwnerHistory.start_date.desc(), OwnerHistory.id.desc())
+                .all()
+            )
+            latest_start = current_hists[0].start_date if current_hists else None
+
             if not new_owner:
                 flash("Vui lòng nhập tên chủ hộ mới.", "danger")
             elif tdate is None:
                 flash("Ngày chuyển nhượng không đúng định dạng.", "danger")
+            elif tdate > date.today():
+                flash("Ngày chuyển nhượng không được vượt quá hôm nay.", "danger")
+            elif latest_start and tdate < latest_start:
+                flash(
+                    f"Ngày chuyển nhượng không được trước ngày bắt đầu sở hữu hiện tại ({latest_start:%d/%m/%Y}).",
+                    "danger",
+                )
             elif new_cccd and (len(new_cccd) != 12 or not new_cccd.isdigit()):
                 flash("CCCD chủ hộ mới phải gồm đúng 12 chữ số.", "danger")
             else:
-                current_hist = OwnerHistory.query.filter_by(apartment_id=apt.id, end_date=None).first()
-                if current_hist:
-                    current_hist.end_date = tdate
+                for hist in current_hists:
+                    hist.end_date = tdate
+                db.session.flush()
+
+                # Hạ cờ chủ hộ trên nhân khẩu cũ để đồng bộ với OwnerHistory mới
+                prev_owners = apt.residents.filter(
+                    Resident.is_owner.is_(True), Resident.status.in_(ACTIVE_RES_STATUSES)
+                ).all()
+                for prev in prev_owners:
+                    if new_cccd and prev.cccd == new_cccd:
+                        continue
+                    prev.is_owner = False
+                    if prev.relationship.lower() == "chủ hộ":
+                        prev.relationship = "Thành viên"
+                    db.session.add(
+                        ResidenceChange(
+                            resident_id=prev.id,
+                            apartment_id=apt.id,
+                            change_type="Đổi chủ hộ",
+                            effective_date=tdate,
+                            note=f"Chuyển nhượng căn hộ {apt.code} sang {new_owner}",
+                            recorded_by=user.id,
+                        )
+                    )
+
+                matched_new_owner = None
+                if new_cccd:
+                    matched_new_owner = apt.residents.filter(
+                        Resident.cccd == new_cccd, Resident.status.in_(ACTIVE_RES_STATUSES)
+                    ).first()
+                    if matched_new_owner:
+                        matched_new_owner.is_owner = True
+                        matched_new_owner.relationship = "Chủ hộ"
+
                 db.session.add(
                     OwnerHistory(
                         apartment_id=apt.id,
+                        owner_resident_id=matched_new_owner.id if matched_new_owner else None,
                         owner_name=new_owner,
                         owner_cccd=new_cccd,
                         phone=new_phone,
                         start_date=tdate,
+                        end_date=None,
                         note=note,
                         recorded_by=user.id,
                     )
@@ -596,6 +643,44 @@ def apartment_detail(apt_id: int):
                 )
                 db.session.add(res)
                 db.session.flush()
+                if is_owner:
+                    open_hist = OwnerHistory.query.filter_by(apartment_id=apt.id, end_date=None).first()
+                    if existing_owner and replace_owner and open_hist:
+                        close_date = max(eff_date, open_hist.start_date)
+                        open_hist.end_date = close_date
+                        db.session.flush()
+                        db.session.add(
+                            OwnerHistory(
+                                apartment_id=apt.id,
+                                owner_resident_id=res.id,
+                                owner_name=full_name,
+                                owner_cccd=cccd or "",
+                                phone=apt.phone,
+                                start_date=close_date,
+                                end_date=None,
+                                note=f"Thay thế chủ hộ {existing_owner.full_name}",
+                                recorded_by=user.id,
+                            )
+                        )
+                    elif open_hist:
+                        open_hist.owner_resident_id = res.id
+                        open_hist.owner_name = full_name
+                        if cccd:
+                            open_hist.owner_cccd = cccd
+                    else:
+                        db.session.add(
+                            OwnerHistory(
+                                apartment_id=apt.id,
+                                owner_resident_id=res.id,
+                                owner_name=full_name,
+                                owner_cccd=cccd or "",
+                                phone=apt.phone,
+                                start_date=eff_date,
+                                end_date=None,
+                                note="Đăng ký chủ hộ",
+                                recorded_by=user.id,
+                            )
+                        )
                 db.session.add(
                     ResidenceChange(
                         resident_id=res.id,
@@ -639,6 +724,11 @@ def apartment_detail(apt_id: int):
                 if res.is_owner:
                     apt.current_owner_name = full_name
                     apt.owner_name_unsigned = strip_accents(full_name)
+                    open_hist = OwnerHistory.query.filter_by(apartment_id=apt.id, end_date=None).first()
+                    if open_hist and (open_hist.owner_resident_id in (None, res.id)):
+                        open_hist.owner_resident_id = res.id
+                        open_hist.owner_name = full_name
+                        open_hist.owner_cccd = cccd or ""
                 log_audit(user.id, "UPDATE_RESIDENT", "residents", res.id, new_value=full_name)
                 db.session.commit()
                 flash(f"Đã cập nhật thông tin nhân khẩu {full_name}.", "success")
@@ -668,6 +758,10 @@ def apartment_detail(apt_id: int):
                     )
                     return redirect(url_for("residents.apartment_detail", apt_id=apt.id))
                 res.is_owner = False
+                open_hist = OwnerHistory.query.filter_by(apartment_id=apt.id, end_date=None).first()
+                if open_hist:
+                    open_hist.end_date = max(eff_date, open_hist.start_date)
+                    db.session.flush()
                 if new_owner_id:
                     new_owner_res = db.get_or_404(Resident, new_owner_id)
                     if new_owner_res.apartment_id != apt.id:
@@ -676,6 +770,19 @@ def apartment_detail(apt_id: int):
                     new_owner_res.relationship = "Chủ hộ"
                     apt.current_owner_name = new_owner_res.full_name
                     apt.owner_name_unsigned = strip_accents(new_owner_res.full_name)
+                    db.session.add(
+                        OwnerHistory(
+                            apartment_id=apt.id,
+                            owner_resident_id=new_owner_res.id,
+                            owner_name=new_owner_res.full_name,
+                            owner_cccd=new_owner_res.cccd or "",
+                            phone=apt.phone,
+                            start_date=max(eff_date, open_hist.start_date) if open_hist else eff_date,
+                            end_date=None,
+                            note=f"Tiếp nhận vai trò Chủ hộ thay cho {res.full_name}",
+                            recorded_by=user.id,
+                        )
+                    )
                     db.session.add(
                         ResidenceChange(
                             resident_id=new_owner_res.id,

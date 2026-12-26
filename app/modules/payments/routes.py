@@ -173,6 +173,7 @@ def collect():
                     pay = Payment(
                         receipt_no=_next_receipt_no(),
                         apartment_id=apt.id,
+                        owner_history_id=apt.active_owner_history_id,
                         payer_name=payer_name,
                         total_amount=amount,
                         remaining_debt_snapshot=max(0, total_debt - amount),
@@ -263,6 +264,7 @@ def collect():
                     pay = Payment(
                         receipt_no=_next_receipt_no(),
                         apartment_id=apt.id,
+                        owner_history_id=apt.active_owner_history_id,
                         payer_name=payer_name,
                         total_amount=total_vol,
                         remaining_debt_snapshot=apt.total_debt,
